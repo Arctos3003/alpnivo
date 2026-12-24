@@ -22,15 +22,17 @@ export default function SkiMap({ target, wide, track, covered, onPick }: Props) 
   const map = useRef<maplibregl.Map | null>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
+  const untouched = useRef(true);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let m: maplibregl.Map;
+    const start = { padding: { top: 70, right: 20, bottom: 40, left: wide ? 400 : 20 } };
     try {
       m = new maplibregl.Map({
         container: box.current!, style, bounds: austria, maxPitch: 75, maxZoom: 18, minZoom: 5,
-        attributionControl: false, fitBoundsOptions: { padding: { top: 70, right: 20, bottom: 40, left: wide ? 400 : 20 } },
+        attributionControl: false, fitBoundsOptions: start,
       });
     } catch {
       setError('Dieses Gerät kann die 3D-Karte nicht anzeigen (WebGL fehlt).');
@@ -40,6 +42,11 @@ export default function SkiMap({ target, wide, track, covered, onPick }: Props) 
     (box.current as any).map = m; // für automatische Tests
     m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: attribution }), 'bottom-right');
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    // Hat das Fenster beim Start noch keine richtige Größe, landet die Karte am Äquator.
+    // Deshalb neu auf Österreich ausrichten, bis jemand sie bewegt oder etwas auswählt.
+    m.on('resize', () => { if (untouched.current) m.fitBounds(austria, { ...start, duration: 0 }); });
+    m.on('movestart', (e) => { if (e.originalEvent) untouched.current = false; });
+    for (const b of m.getContainer().querySelectorAll('.maplibregl-ctrl-group button')) b.addEventListener('click', () => { untouched.current = false; });
     m.on('load', async () => {
       try {
         const geo = await import('../data/geo.json');
@@ -64,6 +71,7 @@ export default function SkiMap({ target, wide, track, covered, onPick }: Props) 
     if (!m || !ready) return;
     m.setFilter('marked', ['==', ['get', 'id'], target?.id ?? '']);
     if (!target) return;
+    untouched.current = false;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Ausschnitt selbst berechnen: cameraForBounds trifft mit 3D-Gelände daneben.
     const pad = { top: 100, right: 60, left: 40 + target.pad.left, bottom: 40 + target.pad.bottom };

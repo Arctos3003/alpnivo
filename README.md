@@ -21,8 +21,8 @@ Als Nächstes: auf echten Handys testen, dann Konto und Sync. Plan in `replica/a
 
 ## Online stellen
 
-GitHub Pages, sobald das Repo öffentlich ist und unter Settings → Pages als Quelle „GitHub Actions“ steht.
-Danach veröffentlicht jeder Push auf `main` automatisch: `https://arctos3003.github.io/<Name des Repos>/`
+Läuft über GitHub Pages (Settings → Pages → Quelle „GitHub Actions“, Repo muss öffentlich sein).
+Jeder Push auf `main` veröffentlicht automatisch: https://arctos3003.github.io/alpnivo/
 Am iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Danach startet die App auch ohne Netz.
 
 ## Aufzeichnung
