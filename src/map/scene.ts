@@ -47,6 +47,8 @@ export class SkiScene implements maplibregl.CustomLayerInterface {
   private wire = new MeshLambertMaterial({ color: '#2B3850' });
   private geo = { tree: tree(), pole: pole(), arm: arm(), station: station(), cabin: cabin(), chair: chair(), hanger: hanger(), railcar: railcar() };
   private hold = true;
+  private pace = 16; // geglättete Zeit pro Bild; ist sie zu lang, ist das Gerät zu schwach für fahrende Lifte
+  private seen = 0;
   private awake = 0; // bis dahin fahren die Lifte, danach ruht die Karte und spart Akku
   private k = 1;
   private far = false; // aus der Ferne ein Seil statt zwei
@@ -302,8 +304,13 @@ export class SkiScene implements maplibregl.CustomLayerInterface {
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
     if (!this.renderer || !this.built) return;
-    const moving = !this.still && !document.hidden && performance.now() < this.awake;
-    if (moving) this.move(performance.now() / 1000);
+    const moving = !this.still && !document.hidden && performance.now() < this.awake && this.pace < 220;
+    if (moving) {
+      const now = performance.now(), gap = now - this.seen;
+      if (gap < 3000) this.pace += (gap - this.pace) * 0.08;
+      this.seen = now;
+      this.move(now / 1000);
+    }
     this.camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]).multiply(this.local);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.renderer.resetState();

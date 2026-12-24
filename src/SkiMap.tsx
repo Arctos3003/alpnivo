@@ -321,8 +321,12 @@ export default function SkiMap(props: Props) {
     if (!tour) { if (untouched.current) m.flyTo({ ...over(latest.current.wide), duration: calm() ? 0 : 2600 }); return; }
     m.jumpTo(TOUR);
     if (calm()) return;
-    let frame = 0, last = 0, started = false;
-    const spin = (now: number) => { if (last && !document.hidden) m.setBearing(m.getBearing() + Math.min(60, now - last) * 0.0016); last = now; frame = requestAnimationFrame(spin); };
+    let frame = 0, last = 0, started = false, pace = 16, begin = 0;
+    const spin = (now: number) => {
+      if (last && !document.hidden) { m.setBearing(m.getBearing() + Math.min(60, now - last) * 0.0016); pace += (Math.min(now - last, 1000) - pace) * 0.12; }
+      last = now; begin ||= now;
+      if (pace < 130 && now - begin < 120_000) frame = requestAnimationFrame(spin); // schwache Geräte und Akku schonen
+    };
     const go = () => { if (!started) { started = true; frame = requestAnimationFrame(spin); } };
     m.once('idle', go);
     return () => { m.off('idle', go); cancelAnimationFrame(frame); };
