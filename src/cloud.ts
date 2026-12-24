@@ -148,10 +148,13 @@ async function send() {
   const alt = last?.alt ?? here?.alt ?? null;
   const activity = await placeAt(at[0], at[1]).catch(() => null);
   if (cloud().sharing !== s) return; // in der Zwischenzeit beendet
-  check(await db.from('live').upsert({
-    user_id: cloud().id, viewers: s.viewers, lng: +at[0].toFixed(5), lat: +at[1].toFixed(5), alt: alt === null ? null : Math.round(alt),
+  const row = {
+    viewers: s.viewers, lng: +at[0].toFixed(5), lat: +at[1].toFixed(5), alt: alt === null ? null : Math.round(alt),
     activity: activity?.slice(0, 80) ?? null, runs: rec.day?.stats.runs ?? 0, down: Math.round(rec.day?.stats.down ?? 0), expires_at: new Date(s.until).toISOString(),
-  }));
+  };
+  // Kein upsert: Dafür müsste „viewers“ lesbar sein, und dann sähen Freunde, wer sonst noch zuschaut.
+  const old = check(await db.from('live').update(row).eq('user_id', cloud().id).select('user_id'));
+  if (!old.length) check(await db.from('live').insert({ user_id: cloud().id, ...row }));
 }
 export async function startSharing(until: number, viewers: string[]) {
   if (!viewers.length) throw { code: 'no_viewers' };
