@@ -3,24 +3,40 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://xxkfvdrauisahiyzhsay.supabase.co https://tiles.openfreemap.org https://s3.amazonaws.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#EEF3F8" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="AlpNivo" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="stylesheet" href="boot.css" />
     <title>%WEB_TITLE%</title>
-    <style id="expo-reset">
-      html, body { height: 100%; }
-      body { overflow: hidden; margin: 0; background: #EEF3F8; }
-      #root { display: flex; height: 100%; flex: 1; }
-    </style>
   </head>
   <body>
     <noscript>Diese App braucht JavaScript.</noscript>
+    <div id="intro" role="img" aria-label="AlpNivo startet">
+      <svg viewBox="319 192 613 626" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0070F7" /><stop offset=".68" stop-color="#36C3FF" /></linearGradient>
+          <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#004896" /><stop offset="1" stop-color="#0074E6" /></linearGradient>
+          <linearGradient id="run" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#FFFFFF" /><stop offset="1" stop-color="#DDEEFC" /></linearGradient>
+          <mask id="reveal" maskUnits="userSpaceOnUse" x="319" y="430" width="613" height="420"><path class="ski" pathLength="1" d="M765 520C700 556 590 560 590 602c0 40 132 28 132 72 0 56-190 82-330 160" fill="none" stroke="#fff" stroke-width="150" stroke-linecap="round" /></mask>
+        </defs>
+        <rect x="319" y="192" width="613" height="626" fill="url(#sky)" />
+        <g class="cable-line"><path class="cable" pathLength="1" d="M622 387 945 246" stroke="#fff" stroke-width="11" fill="none" /></g>
+        <g class="ride"><g class="sway">
+          <path d="M784 312q2-10 14-12l36-4M803 304v58" stroke="#fff" stroke-width="13" stroke-linecap="round" fill="none" />
+          <path fill-rule="evenodd" d="M781 360h46q18 0 23 15l8 27q3 20-7 35-7 10-20 10h-54q-13 0-20-10-10-15-7-35l8-27q5-15 23-15zm-3 13q-7 0-9 7l-6 22q0 5 5 5h72q5 0 5-5l-6-22q-2-7-9-7z" fill="#fff" />
+        </g></g>
+        <g class="far"><path d="M300 622 428 494q14-14 28-4 12 9 20 1L588 384q12-13 26 0l130 128q7 7 15 1l12-9q13-10 28 2l152 134v220H300z" fill="#fff" /></g>
+        <g class="near"><path d="M300 630 447 528l-22 65 112-86 1 57 75-129q3-4 7 0l118 92q40-1 53 9l160 100v200H300z" fill="url(#hill)" />
+          <path mask="url(#reveal)" d="M738 527q4 5-3 7C690 552 560 562 560 604c0 38 100 36 110 52 6 34-200 54-320 118v80h170c90-80 260-110 260-180 0-54-155-52-156-76 0-24 108-34 158-62z" fill="url(#run)" /></g>
+      </svg>
+      <div class="name"><img src="wordmark.png" alt="" /></div>
+    </div>
     <div id="root"></div>
-    <script>
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
-    </script>
+    <script src="boot.js"></script>
   </body>
 </html>

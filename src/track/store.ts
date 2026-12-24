@@ -5,9 +5,10 @@ import * as Location from 'expo-location';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { analyse, pack, parseGpx, unpack, type Day, type Point, type Stats } from './analyse';
+import { describe } from '../nearby';
 import * as background from './background';
 
-export type Saved = { id: string; start: number; end: number; stats: Stats };
+export type Saved = { id: string; start: number; end: number; stats: Stats; area?: string | null; cloud?: string };
 type State = {
   status: 'loading' | 'idle' | 'starting' | 'recording' | 'interrupted';
   day: Day | null; since: number; background: boolean; saved: Saved[]; problem: string | null;
@@ -26,6 +27,14 @@ const subs = new Set<() => void>();
 const set = (next: Partial<State>) => { state = { ...state, ...next }; subs.forEach((f) => f()); };
 
 export const useTrack = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => state);
+
+export const current = () => state;
+/** Verbindung zum Konto. sync.ts trägt hier ein, was nach Änderungen passieren soll. */
+export const bridge = {
+  changed: () => {},
+  removed: (_cloud: string) => {},
+  fetch: async (_cloud: string): Promise<string | null> => null,
+};
 
 let queue: Promise<unknown> = Promise.resolve();
 /** Schreibvorgänge nacheinander ausführen, sonst überholen sie sich. */
@@ -105,8 +114,10 @@ export const resume = () => (state.status === 'interrupted' ? run('interrupted')
 export const dismiss = () => set({ problem: null });
 
 async function store(raw: Point[]): Promise<Saved | null> {
-  const { stats, points: kept } = analyse(raw);
-  const entry: Saved = { id: String(Math.round(kept[0].t)), start: kept[0].t, end: kept.at(-1)!.t, stats };
+  const day = analyse(raw), { stats, points: kept } = day;
+  const area = await describe(day).then((d) => d.area).catch(() => null);
+  const id = String(Math.round(kept[0].t));
+  const entry: Saved = { id, start: Math.round(kept[0].t), end: kept.at(-1)!.t, stats, area, cloud: state.saved.find((s) => s.id === id)?.cloud };
   const saved = [entry, ...state.saved.filter((s) => s.id !== entry.id)].sort((a, b) => b.start - a.start);
   try {
     await serial(async () => {
@@ -115,6 +126,7 @@ async function store(raw: Point[]): Promise<Saved | null> {
     });
   } catch { return null; }
   set({ saved });
+  bridge.changed();
   return entry;
 }
 /** Übernimmt einen Skitag aus einer GPX-Datei. Wirft eine lesbare Meldung, wenn das nicht geht. */
@@ -142,14 +154,28 @@ const clear = () => serial(async () => {
   points = []; written = chunks = 0;
 });
 
-export const load = async (id: string) => analyse(unpack((await AsyncStorage.getItem(DAY + id)) ?? ''));
-export async function remove(id: string) {
-  const saved = state.saved.filter((s) => s.id !== id);
-  await serial(async () => {
-    await AsyncStorage.setItem(LIST, JSON.stringify(saved));
-    await AsyncStorage.removeItem(DAY + id);
-  });
+export async function load(id: string): Promise<Day> {
+  let text = await AsyncStorage.getItem(DAY + id);
+  const cloud = state.saved.find((s) => s.id === id)?.cloud;
+  if (text === null && cloud) {
+    text = await bridge.fetch(cloud);
+    if (text) AsyncStorage.setItem(DAY + id, text).catch(() => {}); // nächstes Mal auch ohne Netz
+  }
+  if (text === null) throw new Error('missing');
+  return analyse(unpack(text));
+}
+export const pointsOf = (id: string) => AsyncStorage.getItem(DAY + id);
+/** Ersetzt die Liste nach dem Abgleich und räumt Spuren gelöschter Tage weg. */
+export function replace(saved: Saved[]) {
+  const gone = state.saved.filter((s) => !saved.some((n) => n.id === s.id)).map((s) => DAY + s.id);
+  saved = [...saved].sort((a, b) => b.start - a.start);
   set({ saved });
+  return serial(async () => { await AsyncStorage.setItem(LIST, JSON.stringify(saved)); if (gone.length) await AsyncStorage.multiRemove(gone); }).catch(() => set({ problem: FULL }));
+}
+export async function remove(id: string) {
+  const cloud = state.saved.find((s) => s.id === id)?.cloud;
+  await replace(state.saved.filter((s) => s.id !== id));
+  if (cloud) bridge.removed(cloud);
 }
 
 (async () => {
@@ -163,6 +189,7 @@ export async function remove(id: string) {
       written = points.length;
       set({ status: 'interrupted', saved, since: live.since, day: analyse(points) });
     } else set({ status: 'idle', saved });
+    bridge.changed();
   } catch {
     set({ status: 'idle', problem: 'Gespeicherte Skitage konnten nicht gelesen werden.' });
   }

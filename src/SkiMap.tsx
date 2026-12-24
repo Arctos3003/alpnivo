@@ -3,92 +3,216 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibregl from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
-import { attribution, style } from './mapStyle';
-import type { Box, Track } from './types';
+import { prepareRelief } from './map/relief';
+import { SkiScene, type LiftLine } from './map/scene';
+import { attribution, relief, style } from './mapStyle';
+import { color, grade } from './theme';
+import type { Box, Look, Pin, Target, Track } from './types';
 
 type Props = {
   dom?: import('expo/dom').DOMProps;
-  target: { id: string; box: Box; pad: { left: number; bottom: number } } | null;
+  areas: { id: string; n: string; km: number; at: [number, number] }[];
+  target: Target | null;
   wide: boolean;
+  look: Look;
+  tours: boolean;
   track: Track | null;
+  pins: Pin[];
+  follow: boolean; // Karte folgt dem eigenen Standort
+  replay: number; // jede neue Zahl startet die Wiedergabe, 0 heißt aus
+  tour: boolean; // langsame Runde als Hintergrund der Anmeldung
+  still: boolean; // Bewegungen anhalten, spart Akku
   covered: number; // px am unteren Rand, die von der App verdeckt sind
   onPick: (id: string | null) => Promise<void>;
+  onMoved: () => Promise<void>; // jemand hat die Karte selbst verschoben
+  onReady: () => Promise<void>;
+  onReplayEnd: () => Promise<void>;
 };
 
-const austria: Box = [9.5, 46.35, 17.2, 49.05];
+const TOUR = { center: [12.352, 47.418] as [number, number], zoom: 13.1, pitch: 66, bearing: 205 };
+const over = (wide: boolean) => ({ center: [12.35, 47.02] as [number, number], zoom: wide ? 8.7 : 8, pitch: 56, bearing: 0, padding: { left: wide ? 400 : 0, top: 0, right: 0, bottom: 0 } });
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export default function SkiMap({ target, wide, track, covered, onPick }: Props) {
+/** Kleine Bilder für Pistennummern und Skigebiete, einmal gezeichnet statt geladen. */
+function icons(m: maplibregl.Map) {
+  const draw = (w: number, h: number, fn: (c: CanvasRenderingContext2D) => void) => {
+    const e = document.createElement('canvas');
+    e.width = w * 2; e.height = h * 2;
+    const c = e.getContext('2d')!;
+    c.scale(2, 2); fn(c);
+    return c.getImageData(0, 0, w * 2, h * 2);
+  };
+  for (const [k, v] of Object.entries(grade)) {
+    m.addImage(`badge-${k}`, draw(22, 18, (c) => {
+      c.beginPath(); c.roundRect(1, 1, 20, 16, 8); c.fillStyle = v.color; c.fill(); c.lineWidth = 1.6; c.strokeStyle = '#fff'; c.stroke();
+    }), { pixelRatio: 2, stretchX: [[18, 26]], stretchY: [[16, 20]], content: [10, 4, 34, 32] });
+  }
+  m.addImage('area', draw(28, 28, (c) => {
+    c.beginPath(); c.arc(14, 14, 11.5, 0, 7); c.fillStyle = color.brand; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#fff'; c.stroke();
+    c.beginPath(); c.moveTo(6.5, 18.5); c.lineTo(12.2, 9.5); c.lineTo(15, 13.6); c.lineTo(16.8, 11.4); c.lineTo(21.5, 18.5); c.closePath(); c.fillStyle = '#fff'; c.fill();
+  }), { pixelRatio: 2 });
+}
+
+/** Blickrichtung bergauf: Lifte sind in OSM von unten nach oben gezeichnet, Pisten von oben nach unten. */
+function uphill(box: Box, lifts: LiftLine[], lanes: [number, number][][]) {
+  let x = 0, y = 0;
+  const cos = Math.cos((box[1] * Math.PI) / 180), inside = ([a, b]: [number, number]) => a >= box[0] - 1e-3 && a <= box[2] + 1e-3 && b >= box[1] - 1e-3 && b <= box[3] + 1e-3;
+  const sum = (a: [number, number], b: [number, number]) => { if (inside(a) && inside(b)) { x += (b[0] - a[0]) * cos; y += b[1] - a[1]; } };
+  for (const l of lifts) sum(l.path[0], l.path[l.path.length - 1]);
+  for (const l of lanes) sum(l[l.length - 1], l[0]);
+  return x || y ? (Math.atan2(x, y) * 180) / Math.PI : 0;
+}
+
+/** Mitte eines Skigebiets: der Lift, der allen anderen am nächsten liegt. Die Mitte des Rahmens wäre oft ein leeres Tal. */
+function heart(box: Box, lifts: LiftLine[]): [number, number] {
+  const mid = lifts.map((l) => { const a = l.path[0], b = l.path[l.path.length - 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as [number, number]; })
+    .filter(([x, y]) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]);
+  let best = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as [number, number], least = Infinity;
+  for (const p of mid) { const sum = mid.reduce((n, q) => n + Math.hypot((p[0] - q[0]) * 0.68, p[1] - q[1]), 0); if (sum < least) { least = sum; best = p; } }
+  return best;
+}
+
+const EMPTY = { type: 'FeatureCollection' as const, features: [] };
+function ring([lng, lat]: [number, number], r: number) {
+  const dy = r / 111195, dx = dy / Math.cos((lat * Math.PI) / 180);
+  const coordinates = [Array.from({ length: 49 }, (_, i) => [lng + dx * Math.cos((i * Math.PI) / 24), lat + dy * Math.sin((i * Math.PI) / 24)])];
+  return { type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates } };
+}
+
+function pinElement(p: Pin) {
+  const e = document.createElement('div');
+  e.className = p.me ? 'pin me' : 'pin';
+  e.style.setProperty('--c', p.color);
+  if (p.me) e.append(document.createElement('em'), document.createElement('u'));
+  else {
+    const i = document.createElement('i'), b = document.createElement('b'), t = document.createElement('span');
+    b.textContent = p.name.slice(0, 1).toUpperCase();
+    i.append(b);
+    t.textContent = p.name; // textContent: Namen anderer Leute nie als HTML einsetzen
+    e.append(i, t);
+  }
+  return e;
+}
+
+export default function SkiMap(props: Props) {
+  const { target, wide, look, tours, track, pins, follow, replay, tour, still, covered } = props;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
-  const pick = useRef(onPick);
-  pick.current = onPick;
+  const scene = useRef<SkiScene | null>(null);
+  const latest = useRef(props);
+  latest.current = props;
   const untouched = useRef(true);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let m: maplibregl.Map;
-    const start = { padding: { top: 70, right: 20, bottom: 40, left: wide ? 400 : 20 } };
-    try {
-      m = new maplibregl.Map({
-        container: box.current!, style, bounds: austria, maxPitch: 75, maxZoom: 18, minZoom: 5,
-        attributionControl: false, fitBoundsOptions: start,
-      });
-    } catch {
-      setError('Dieses Gerät kann die 3D-Karte nicht anzeigen (WebGL fehlt).');
-      return;
-    }
-    map.current = m;
-    (box.current as any).map = m; // für automatische Tests
-    m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: attribution }), 'bottom-right');
-    m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-    // Hat das Fenster beim Start noch keine richtige Größe, landet die Karte am Äquator.
-    // Deshalb neu auf Österreich ausrichten, bis jemand sie bewegt oder etwas auswählt.
-    m.on('resize', () => { if (untouched.current) m.fitBounds(austria, { ...start, duration: 0 }); });
-    m.on('movestart', (e) => { if (e.originalEvent) untouched.current = false; });
-    for (const b of m.getContainer().querySelectorAll('.maplibregl-ctrl-group button')) b.addEventListener('click', () => { untouched.current = false; });
-    m.on('load', async () => {
+    let m: maplibregl.Map | undefined, gone = false;
+    const home = () => (latest.current.tour ? TOUR : over(latest.current.wide));
+    (async () => {
+      const painted = await prepareRelief();
+      if (gone) return;
       try {
-        const geo = await import('../data/geo.json');
-        (m.getSource('ski') as maplibregl.GeoJSONSource).setData(geo.default);
-        setReady(true);
+        m = new maplibregl.Map({
+          container: box.current!, style: style(painted), ...home(), maxPitch: 78, maxZoom: 17.5, minZoom: 5.5,
+          attributionControl: false, canvasContextAttributes: { antialias: true }, maxTileCacheSize: 120,
+        });
       } catch {
-        setError('Die Pistendaten konnten nicht geladen werden.');
+        setError('Dieses Gerät kann die 3D-Karte nicht anzeigen (WebGL fehlt).');
+        return;
       }
-    });
-    m.on('click', (e) => {
-      const hit = m.queryRenderedFeatures(e.point, { layers: ['hit'] })[0];
-      pick.current(hit ? String(hit.properties.id) : null);
-    });
-    m.on('mousemove', (e) => {
-      m.getCanvas().style.cursor = m.queryRenderedFeatures(e.point, { layers: ['hit'] }).length ? 'pointer' : '';
-    });
-    return () => m.remove();
+      const live = m;
+      map.current = live;
+      (box.current as any).map = live; // für automatische Tests
+      live.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: attribution }), 'bottom-left');
+      live.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      live.touchZoomRotate.enableRotation();
+      // Hat das Fenster beim Start noch keine richtige Größe, landet die Karte am Äquator.
+      // Deshalb neu ausrichten, bis jemand sie bewegt oder etwas auswählt.
+      live.on('resize', () => { if (untouched.current) live.jumpTo(home()); });
+      live.on('movestart', (e) => { if (e.originalEvent) untouched.current = false; });
+      live.on('dragstart', () => { latest.current.onMoved(); });
+      for (const b of live.getContainer().querySelectorAll('.maplibregl-ctrl-group button')) b.addEventListener('click', () => { untouched.current = false; });
+      live.once('style.load', async () => { // nicht erst bei „load“: Das wartet auf alle Kacheln, und bei schwachem Netz kämen die Pisten sehr spät
+        icons(live);
+        const credit = live.getContainer().querySelector('.maplibregl-ctrl-attrib');
+        if (!latest.current.wide) { credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open'); }
+        try {
+          const geo = (await import('../data/geo.json')).default as any;
+          const s = new SkiScene();
+          for (const f of geo.features) {
+            const p = f.properties as { id: string; k: string; t: string; n?: string; ref?: string }, g = f.geometry as any;
+            const paths: [number, number][][] = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+            if (p.k === 'l') paths.forEach((path) => s.lifts.push({ id: p.id, t: p.t, path }));
+            else { s.lanes.push(...paths); const ref = /^(?:Piste )?(\d+[a-z]?)\b/.exec(p.n ?? '')?.[1]; if (ref) p.ref = ref; }
+          }
+          (live.getSource('ski') as maplibregl.GeoJSONSource).setData(geo);
+          (live.getSource('areas') as maplibregl.GeoJSONSource).setData({
+            type: 'FeatureCollection',
+            features: latest.current.areas.map((a) => ({ type: 'Feature', properties: { id: a.id, n: a.n, km: a.km }, geometry: { type: 'Point', coordinates: a.at } })),
+          });
+          s.still = calm() || latest.current.still;
+          scene.current = s;
+          (box.current as any).scene = s;
+          live.addLayer(s, 'run-way');
+          setReady(true);
+          // Die Startanimation soll erst weichen, wenn Gelände und Pisten zu sehen sind, bei langsamem Netz aber nicht ewig warten.
+          const began = Date.now();
+          const wait = setInterval(() => {
+            if (!gone && Date.now() - began < 3500 && !(live.isSourceLoaded('ski') && live.areTilesLoaded())) return;
+            clearInterval(wait);
+            if (!gone) latest.current.onReady();
+          }, 120);
+        } catch {
+          setError('Die Pistendaten konnten nicht geladen werden. Prüf deine Internetverbindung und lade neu.');
+        }
+      });
+      live.on('click', (e) => {
+        const r = 14, area = live.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['area'] })[0];
+        const hit = area ?? live.queryRenderedFeatures(e.point, { layers: ['hit', 'tour-hit'] })[0];
+        latest.current.onPick(hit ? String(hit.properties.id) : null);
+      });
+      live.on('mousemove', (e) => { live.getCanvas().style.cursor = live.queryRenderedFeatures(e.point, { layers: ['hit', 'tour-hit', 'area'] }).length ? 'pointer' : ''; });
+    })();
+    return () => { gone = true; m?.remove(); };
   }, []);
 
+  useEffect(() => { if (scene.current) { scene.current.still = calm() || still; map.current?.triggerRepaint(); } }, [still, ready]);
+  const shown = useRef<Look>('winter');
+  useEffect(() => {
+    if (!ready || shown.current === look) return;
+    shown.current = look;
+    (map.current?.getSource('relief') as maplibregl.RasterTileSource | undefined)?.setTiles(relief(look));
+  }, [look, ready]);
+
+  const loaded = useRef(false);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    for (const l of ['tour', 'tour-edge', 'tour-hit', 'tour-name']) m.setLayoutProperty(l, 'visibility', tours ? 'visible' : 'none');
+    if (!tours || loaded.current) return;
+    loaded.current = true;
+    import('../data/touren.json').then((d) => (m.getSource('tours') as maplibregl.GeoJSONSource | undefined)?.setData(d.default as any)).catch(() => { loaded.current = false; });
+  }, [tours, ready]);
+
+  // Kamerafahrt zum ausgewählten Ziel, mit Blick bergauf
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     m.setFilter('marked', ['==', ['get', 'id'], target?.id ?? '']);
+    m.setGlobalStateProperty('marked', target?.id ?? '');
     if (!target) return;
     untouched.current = false;
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const bearing = uphill(target.box, scene.current!.lifts, scene.current!.lanes), turn = (bearing * Math.PI) / 180;
     // Ausschnitt selbst berechnen: cameraForBounds trifft mit 3D-Gelände daneben.
-    const pad = { top: 100, right: 60, left: 40 + target.pad.left, bottom: 40 + target.pad.bottom };
+    const pad = { top: 90, right: 50, left: 40 + target.pad.left, bottom: 40 + target.pad.bottom };
     const [w, south, e, north] = target.box;
     const y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
+    const dx = (e - w) / 360, dy = y(north) - y(south), across = Math.abs(dx * Math.cos(turn)) + Math.abs(dy * Math.sin(turn)), along = Math.abs(dx * Math.sin(turn)) + Math.abs(dy * Math.cos(turn));
     const { clientWidth, clientHeight } = m.getContainer();
-    const fit = Math.min(
-      Math.max(80, clientWidth - pad.left - pad.right) / Math.max((e - w) / 360, 1e-6),
-      Math.max(80, clientHeight - pad.top - pad.bottom) / Math.max(y(north) - y(south), 1e-6),
-    );
-    // 512 px Kachelgröße; etwas Luft, weil die gekippte Ansicht mehr Platz braucht.
-    const zoom = Math.min(14.5, Math.log2(fit / 512) - 0.3);
-    const center: [number, number] = [(w + e) / 2, (south + north) / 2];
-    // Erst flach anfliegen, dann kippen: Vorher sind die Höhendaten am Ziel nicht geladen
-    // und die Kamera würde im Berg landen. freezeElevation, weil MapLibre die Höhe des
-    // Kartenzentrums sonst nach dem Flug nicht mehr nachführt.
-    const view = { center, zoom, bearing: 0, padding: pad, freezeElevation: true };
+    const fit = Math.min(Math.max(80, clientWidth - pad.left - pad.right) / Math.max(across, 1e-6), Math.max(80, clientHeight - pad.top - pad.bottom) / Math.max(along * 0.7, 1e-6));
+    let zoom = Math.min(15.3, Math.log2(fit / 512) - 0.25), center: [number, number] = [(w + e) / 2, (south + north) / 2];
+    if (target.id.startsWith('a:') && zoom < 13) { zoom = 13; center = heart(target.box, scene.current!.lifts); } // ab hier wirken Lifte und Bäume
+    const view = { center, zoom, bearing, padding: pad, freezeElevation: true };
     if (!wide) {
       const credit = m.getContainer().querySelector('.maplibregl-ctrl-attrib');
       credit?.classList.remove('maplibregl-compact-show'); // bleibt über das ⓘ erreichbar
@@ -96,37 +220,137 @@ export default function SkiMap({ target, wide, track, covered, onPick }: Props) 
     }
     let active = true;
     const stop = () => { active = false; };
-    const tilt = () => { if (active) m.easeTo({ ...view, pitch: 55, duration: calm ? 0 : 1000 }); };
-    m.flyTo({ ...view, pitch: 0, duration: calm ? 0 : 1800 });
+    // Erst flacher anfliegen, dann ganz kippen: Vorher fehlen am Ziel die Höhendaten,
+    // und die Kamera würde im Berg landen.
+    const tilt = () => { if (active) m.easeTo({ ...view, pitch: 67, duration: calm() ? 0 : 1400 }); };
+    m.flyTo({ ...view, pitch: 35, duration: calm() ? 0 : 2400, curve: 1.3 });
     m.once('idle', tilt);
     m.on('dragstart', stop); m.on('wheel', stop); m.on('touchstart', stop);
     return () => { stop(); m.off('idle', tilt); m.off('dragstart', stop); m.off('wheel', stop); m.off('touchstart', stop); };
-  }, [target, ready]);
+  }, [target?.key, target?.pad.bottom, target?.pad.left, ready]);
 
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     (m.getSource('track') as maplibregl.GeoJSONSource).setData({
       type: 'FeatureCollection',
-      features: [
-        ...(track?.lines ?? []).filter((l) => l.path.length > 1).map((l) => ({
-          type: 'Feature' as const, properties: { t: l.kind, on: l.on }, geometry: { type: 'LineString' as const, coordinates: l.path },
-        })),
-        ...(track?.me ? [{ type: 'Feature' as const, properties: { t: 'me' }, geometry: { type: 'Point' as const, coordinates: track.me } }] : []),
-      ],
+      features: (track?.lines ?? []).filter((l) => l.path.length > 1).map((l) => ({
+        type: 'Feature', properties: { t: l.kind, on: l.on }, geometry: { type: 'LineString', coordinates: l.path },
+      })),
     });
     // Beim Ansehen eines Tages treten die Pisten zurück, damit die eigene Spur lesbar bleibt.
-    for (const l of ['run', 'run-edge', 'lift']) m.setPaintProperty(l, 'line-opacity', track?.dim ? 0.3 : 1);
+    for (const l of ['run', 'route', 'run-edge']) m.setPaintProperty(l, 'line-opacity', track?.dim ? 0.35 : 1);
   }, [track, ready]);
 
+  // Eigener Standort und Freunde
+  const markers = useRef(new Map<string, maplibregl.Marker>());
+  const seen = useRef(false);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const old = markers.current, now = new Set(pins.map((p) => p.id));
+    for (const [id, mk] of old) if (!now.has(id)) { mk.remove(); old.delete(id); }
+    for (const p of pins) {
+      const mk = old.get(p.id);
+      if (mk) mk.setLngLat(p.at);
+      else old.set(p.id, new maplibregl.Marker({ element: pinElement(p), anchor: p.me ? 'center' : 'bottom', opacityWhenCovered: p.me ? '1' : '0.45' }).setLngLat(p.at).addTo(m));
+    }
+    const me = pins.find((p) => p.me);
+    (m.getSource('me') as maplibregl.GeoJSONSource).setData(me?.acc && me.acc > 8 ? ring(me.at, Math.min(me.acc, 2000)) : EMPTY);
+    if (!me) { seen.current = false; return; }
+    const view = old.get(me.id)!.getElement(), turned = me.heading !== null && me.heading !== undefined;
+    view.classList.toggle('aim', turned);
+    if (turned) view.style.setProperty('--h', `${me.heading! - m.getBearing()}deg`);
+    if (!follow) return;
+    untouched.current = false;
+    const first = !seen.current;
+    seen.current = true;
+    if (!first && m.isMoving()) return;
+    const p = m.project(me.at), { clientWidth: w, clientHeight: h } = m.getContainer(), left = latest.current.wide ? 390 : 0, low = h - latest.current.covered;
+    if (first || p.x < left + (w - left) * 0.3 || p.x > left + (w - left) * 0.7 || p.y < low * 0.3 || p.y > low * 0.75) {
+      m.flyTo({ center: me.at, zoom: first ? Math.max(m.getZoom(), 14.4) : m.getZoom(), pitch: first ? 55 : m.getPitch(), padding: { left, right: 0, top: 60, bottom: latest.current.covered }, duration: calm() ? 0 : first ? 2200 : 900, freezeElevation: true });
+    }
+  }, [pins, follow, ready]);
+  useEffect(() => { if (!follow) seen.current = false; }, [follow]);
+  // Beim Drehen der Karte zeigt der Blickkegel weiter in die echte Richtung.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    const turn = () => {
+      const me = latest.current.pins.find((p) => p.me);
+      if (me && me.heading !== null && me.heading !== undefined) markers.current.get(me.id)?.getElement().style.setProperty('--h', `${me.heading - m.getBearing()}deg`);
+    };
+    m.on('rotate', turn);
+    return () => { m.off('rotate', turn); };
+  }, [ready]);
+
+  // Wiedergabe: Die Kamera fährt den ganzen Tag in gut 25 Sekunden ab.
+  useEffect(() => {
+    const m = map.current, path = track?.lines[0]?.path;
+    if (!m || !ready || !replay || !path || path.length < 5) return;
+    const at = [0], cos = Math.cos((path[0][1] * Math.PI) / 180);
+    for (let i = 1; i < path.length; i++) at.push(at[i - 1] + Math.hypot((path[i][0] - path[i - 1][0]) * cos, path[i][1] - path[i - 1][1]) * 111195);
+    const total = at[at.length - 1], time = calm() ? 1 : Math.min(45000, 14000 + total * 0.9), src = m.getSource('replay') as maplibregl.GeoJSONSource;
+    const mark = new maplibregl.Marker({ element: pinElement({ id: 'r', name: '', color: color.mark, at: path[0], me: true }) }).setLngLat(path[0]).addTo(m);
+    const bearing = m.getBearing();
+    let frame = 0, begin = 0, eye = path[0], drawn = 0;
+    const end = () => { cancelAnimationFrame(frame); mark.remove(); src.setData({ type: 'FeatureCollection', features: [] }); m.off('dragstart', stop); };
+    const stop = () => { end(); latest.current.onReplayEnd(); };
+    const run = (now: number) => {
+      begin ||= now;
+      const f = Math.min(1, (now - begin) / time), d = f * total;
+      let i = 1;
+      while (i < at.length - 1 && at[i] < d) i++;
+      const u = (d - at[i - 1]) / Math.max(1e-6, at[i] - at[i - 1]), p: [number, number] = [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * u, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * u];
+      mark.setLngLat(p);
+      eye = [eye[0] + (p[0] - eye[0]) * 0.05, eye[1] + (p[1] - eye[1]) * 0.05];
+      if (now - drawn > 90) { drawn = now; src.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [...path.slice(0, i), p] } }); }
+      m.jumpTo({ center: eye, bearing: bearing + Math.sin(f * Math.PI * 2) * 28, pitch: 62, zoom: 14 });
+      if (f < 1) frame = requestAnimationFrame(run); else stop();
+    };
+    m.easeTo({ center: path[0], zoom: 14, pitch: 62, duration: calm() ? 0 : 1200 });
+    const wait = setTimeout(() => { frame = requestAnimationFrame(run); }, calm() ? 0 : 1300);
+    m.on('dragstart', stop);
+    return () => { clearTimeout(wait); end(); };
+  }, [replay, ready]);
+
+  // Ruhige Kreisfahrt hinter der Anmeldung, danach zurück zur Übersicht
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    if (!tour) { if (untouched.current) m.flyTo({ ...over(latest.current.wide), duration: calm() ? 0 : 2600 }); return; }
+    m.jumpTo(TOUR);
+    if (calm()) return;
+    let frame = 0, last = 0, started = false;
+    const spin = (now: number) => { if (last && !document.hidden) m.setBearing(m.getBearing() + Math.min(60, now - last) * 0.0016); last = now; frame = requestAnimationFrame(spin); };
+    const go = () => { if (!started) { started = true; frame = requestAnimationFrame(spin); } };
+    m.once('idle', go);
+    return () => { m.off('idle', go); cancelAnimationFrame(frame); };
+  }, [tour, ready]);
+
   return (
-    <div style={{ position: 'fixed', inset: 0, background: '#EEF3F8' }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'linear-gradient(#8FC1EE, #EDF3F9 45%)' }}>
       <style>{`
-        .maplibregl-ctrl-bottom-right { bottom: ${covered}px; }
-        .maplibregl-ctrl-attrib { max-width: min(620px, calc(100vw - ${wide ? 410 : 24}px)); }
+        .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { bottom: ${covered}px; transition: bottom .25s; }
+        .maplibregl-ctrl-bottom-left { left: ${wide ? 390 : 0}px; }
+        .maplibregl-ctrl-attrib { max-width: min(620px, calc(100vw - ${wide ? 480 : 80}px)); }
+        .maplibregl-ctrl-group { border-radius: 14px !important; overflow: hidden; box-shadow: 0 4px 18px rgba(1,30,69,.16) !important; }
+        .maplibregl-ctrl-group button { width: 42px !important; height: 42px !important; }
+        ${tour ? '.maplibregl-ctrl-group { display: none; }' : ''}
+        .pin { display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+        .pin i { width: 36px; height: 36px; border-radius: 50% 50% 50% 6px; rotate: -45deg; background: var(--c); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(1,30,69,.35); display: grid; place-items: center; order: 2; }
+        .pin i b { rotate: 45deg; color: #fff; font: 700 15px/1 system-ui; }
+        .pin span { order: 1; background: #011E45; color: #fff; font: 600 12px/1 system-ui; padding: 5px 8px; border-radius: 9px; margin-bottom: 5px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pin.me { width: 22px; height: 22px; border-radius: 50%; background: var(--c); border: 3.5px solid #fff; box-shadow: 0 2px 10px rgba(1,30,69,.4); }
+        .pin.me::after { content: ''; position: absolute; inset: -4px; z-index: -1; border-radius: 50%; border: 3px solid var(--c); animation: pulse 2s ease-out infinite; }
+        .pin.me em { display: none; position: absolute; left: 50%; bottom: 50%; width: 58px; height: 62px; margin-left: -29px; transform-origin: 50% 100%; transform: rotate(var(--h, 0deg)); background: radial-gradient(circle at 50% 100%, var(--c) 0, transparent 72%); clip-path: polygon(50% 100%, 0 0, 100% 0); opacity: .55; z-index: -1; }
+        .pin.me.aim em { display: block; }
+        .pin.me u { position: absolute; inset: -3.5px; border-radius: 50%; background: var(--c); border: 3.5px solid #fff; }
+        @keyframes pulse { from { transform: scale(1); opacity: .8 } to { transform: scale(2.4); opacity: 0 } }
+        @media (prefers-reduced-motion: reduce) { .pin.me::after { animation: none } }
       `}</style>
       <div ref={box} style={{ position: 'absolute', inset: 0 }} data-ready={ready} />
-      {error && <p role="alert" style={{ position: 'absolute', inset: '45% 24px auto', textAlign: 'center', font: '16px system-ui', color: '#011E45' }}>{error}</p>}
+      {error && <p role="alert" style={{ position: 'absolute', inset: '45% 24px auto', textAlign: 'center', font: '16px system-ui', color: color.ink }}>{error}</p>}
     </div>
   );
 }

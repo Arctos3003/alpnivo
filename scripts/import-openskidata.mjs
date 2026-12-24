@@ -159,8 +159,21 @@ function add(f, kind, extra, list, fn) {
   geo.push({ type: 'Feature', geometry: g, properties: { id, k: kind, t: extra.grade ?? extra.type, n: [p.ref, first(p.name)].filter(Boolean).join(' ') } });
 }
 
+// Skitouren liegen in einer eigenen Datei, weil sie nur geladen werden, wenn man sie einschaltet.
+const tours = [], tourSeen = new Set();
+const EFFORT = { novice: 'leicht', easy: 'leicht', intermediate: 'mittel', advanced: 'schwer', expert: 'sehr schwer', freeride: 'schwer', extreme: 'sehr schwer' };
+function addTour(f) {
+  const p = f.properties, ls = lines(f.geometry), g = geometry(f.geometry), name = first(p.name), id = uid(p, 't');
+  if (g.type === 'Polygon' || !g.coordinates.length || tourSeen.has(id)) return;
+  tourSeen.add(id);
+  const a = analyse(ls);
+  if (a.len < 300) return;
+  tours.push({ type: 'Feature', geometry: g, properties: { id, n: name ?? 'Skitour', len: a.len, lo: a.lo, hi: a.hi, steep: a.steep, d: EFFORT[p.difficulty] ?? null } });
+}
+
 for await (const f of features(runFile)) {
   const p = f.properties;
+  if (p.uses?.includes('skitour') && !p.uses.includes('downhill') && (!p.status || p.status === 'operating')) addTour(f);
   if (!p.uses?.includes('downhill') || (p.status && p.status !== 'operating')) continue;
   const grade = GRADE[p.difficulty] ?? 'offen';
   add(f, 'r', { grade }, runs, (s, a) => { if (a.len && grade in s.km) s.km[grade] += a.len / 1000; });
@@ -216,4 +229,5 @@ list.sort((a, b) => total(b) - total(a));
 const built = new Date().toISOString().slice(0, 10);
 writeFileSync('data/index.json', JSON.stringify({ built, areas: list, runs: merged, lifts }));
 writeFileSync('data/geo.json', JSON.stringify({ type: 'FeatureCollection', features: geo }));
-console.log(`${list.length} Skigebiete, ${merged.length} Pisten, ${lifts.length} Lifte (Stand ${built})`);
+writeFileSync('data/touren.json', JSON.stringify({ type: 'FeatureCollection', features: tours }));
+console.log(`${tours.length} Skitouren, ${list.length} Skigebiete, ${merged.length} Pisten, ${lifts.length} Lifte (Stand ${built})`);

@@ -1,30 +1,48 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Image, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { areaOf, areas, built, find, km, search, title } from './data';
-import { metres, num } from './format';
+import { refresh, useCloud, type Live, type Profile } from './cloud';
+import { areas, find, km, loadTours, search } from './data';
+import { ago, num } from './format';
+import { Icon, type IconName } from './Icon';
+import { Intro, introDone } from './Intro';
+import { autoLocate, clearProblem, locate, unfollow, useLocate } from './locate';
+import { AuthForm, PasswordDialog } from './screens/Auth';
+import { DayDetail, DayHome, Recording } from './screens/Day';
+import { Friends } from './screens/Friends';
+import { Detail, FriendCard, Results } from './screens/MapPanel';
+import { MapSettings, Me } from './screens/Me';
+import { useSettings } from './settings';
 import SkiMap from './SkiMap';
-import { color, grade } from './theme';
+import './sync';
+import { color, font, glass, lift } from './theme';
 import type { Day } from './track/analyse';
 import { load, useTrack, type Saved } from './track/store';
-import { DayDetail, DayList, Recorder } from './TrackPanel';
-import type { Area, Box, Item, Track } from './types';
+import type { Box, Item, Pin, Target, Track } from './types';
+import { Appear, Asker, Button, Dialog, Press, Round, T, toast, Toaster } from './ui';
 
-const STARS = 'alpnivo:favoriten';
-
-// Die Nummer steht schon im farbigen Schild daneben.
-const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);
+const STARS = 'alpnivo:favoriten', GUEST = 'alpnivo:ohne-konto';
+type Tab = 'karte' | 'tag' | 'freunde' | 'ich';
+const TABS: { key: Tab; label: string; icon: IconName }[] = [
+  { key: 'karte', label: 'Karte', icon: 'map' }, { key: 'tag', label: 'Skitag', icon: 'mountain' },
+  { key: 'freunde', label: 'Freunde', icon: 'people' }, { key: 'ich', label: 'Ich', icon: 'person' },
+];
+const TITLES: Record<Tab, string> = { karte: 'Karte', tag: 'Skitag', freunde: 'Freunde', ich: 'Ich' };
+const PLACES = areas.map((a) => ({ id: a.id, n: a.name, km: Math.round(km(a)), at: [(a.box[0] + a.box[2]) / 2, (a.box[1] + a.box[3]) / 2] as [number, number] }));
 
 export default function App() {
-  return (
-    <SafeAreaProvider>
-      <Home />
-    </SafeAreaProvider>
-  );
+  const [ready, failed] = useFonts({
+    [font.body]: require('@expo-google-fonts/figtree/400Regular/Figtree_400Regular.ttf'), [font.medium]: require('@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf'),
+    [font.bold]: require('@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf'), [font.strong]: require('@expo-google-fonts/figtree/700Bold/Figtree_700Bold.ttf'),
+    [font.title]: require('@expo-google-fonts/quicksand/700Bold/Quicksand_700Bold.ttf'),
+  });
+  return <SafeAreaProvider>{(ready || failed) && <Home />}</SafeAreaProvider>;
 }
 
+const around = ([x, y]: [number, number], r = 0.011): Box => [x - r, y - r * 0.68, x + r, y + r * 0.68];
 const boxOf = (p: { lng: number; lat: number }[]): Box => {
   const b: Box = [180, 90, -180, -90];
   for (const { lng, lat } of p) { b[0] = Math.min(b[0], lng); b[1] = Math.min(b[1], lat); b[2] = Math.max(b[2], lng); b[3] = Math.max(b[3], lat); }
@@ -32,13 +50,12 @@ const boxOf = (p: { lng: number; lat: number }[]): Box => {
 };
 function draw(day: Day, picked: number | null, live: boolean): Track {
   const path = (from: number, to: number) => day.points.slice(from, to + 1).map((p): [number, number] => [p.lng, p.lat]);
-  const last = day.points.at(-1);
   return {
     lines: [
       { kind: 'rest', on: false, path: path(0, day.points.length - 1) },
       ...day.segments.map((g, i) => ({ kind: g.kind, on: i === picked, path: path(g.from, g.to) })),
     ],
-    me: live && last ? [last.lng, last.lat] : null, dim: !live,
+    dim: !live,
   };
 }
 
@@ -46,273 +63,254 @@ function Home() {
   const { width, height } = useWindowDimensions();
   const inset = useSafeAreaInsets();
   const wide = width >= 800;
+  const cloud = useCloud(), place = useLocate(), settings = useSettings(), rec = useTrack();
+  const [tab, setTab] = useState<Tab>('karte');
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(wide);
+  const [open, setOpen] = useState(false);
   const [item, setItem] = useState<Item | null>(null);
+  const [friend, setFriend] = useState<{ l: Live; p: Profile } | null>(null);
+  const [layers, setLayers] = useState(false);
   const [stars, setStars] = useState<string[]>([]);
+  const [guest, setGuest] = useState<boolean | null>(null);
+  const [form, setForm] = useState<'neu' | 'ein' | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [, toursReady] = useState(0);
 
   useEffect(() => {
     AsyncStorage.getItem(STARS).then((s) => s && setStars(JSON.parse(s))).catch(() => {});
+    AsyncStorage.getItem(GUEST).then((s) => setGuest(s === '1')).catch(() => setGuest(true));
   }, []);
+  useEffect(() => { if (settings.tours) loadTours().then(() => toursReady((n) => n + 1)).catch(() => toast('Die Skitouren konnten nicht geladen werden.')); }, [settings.tours]);
+  useEffect(() => { if (!settings.tours && item?.kind === 'tour') setItem(null); }, [settings.tours, item]);
+  useEffect(() => { if (place.problem) { toast(place.problem); clearProblem(); } }, [place.problem]);
+  // Freunde auf der Karte aktuell halten, aber nur solange die App offen ist
+  useEffect(() => {
+    if (cloud.status !== 'in') return;
+    const i = setInterval(() => { if (Platform.OS !== 'web' || !document.hidden) refresh(); }, 30_000);
+    return () => clearInterval(i);
+  }, [cloud.status]);
+  const allowed = guest === true || cloud.status === 'in';
+  useEffect(() => { if (allowed) autoLocate(); }, [allowed]);
+  const stay = () => { setGuest(true); AsyncStorage.setItem(GUEST, '1').catch(() => {}); };
+  const welcome = guest === false && cloud.status === 'out';
+  useEffect(() => { if (cloud.status === 'in') stay(); }, [cloud.status]);
+  useEffect(() => { if (cloud.invite && cloud.status === 'in') setTab('freunde'); }, [cloud.invite, cloud.status]);
+
+  // Die Startanimation endet, sobald die Karte steht, spätestens aber nach ein paar Sekunden.
+  const started = guest !== null && cloud.status !== 'loading' && mapReady;
+  useEffect(() => { if (started) introDone(); }, [started]);
+  useEffect(() => { const t = setTimeout(introDone, 8000); return () => clearTimeout(t); }, []);
+
   const star = (id: string) => {
     const next = stars.includes(id) ? stars.filter((x) => x !== id) : [...stars, id];
     setStars(next);
     AsyncStorage.setItem(STARS, JSON.stringify(next)).catch(() => {});
   };
 
-  // Skitage: Liste, ein geöffneter Tag und darin ein ausgewählter Abschnitt
-  const rec = useTrack();
-  const [days, setDays] = useState(false);
+  // Ein geöffneter Skitag und darin ein ausgewählter Abschnitt
   const [entry, setEntry] = useState<Saved | null>(null);
   const [day, setDay] = useState<Day | null>(null);
+  const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
-  const openDay = useCallback((d: Saved | null) => { setEntry(d); setDay(null); setPicked(null); setItem(null); setOpen(false); }, []);
+  const [replay, setReplay] = useState(0);
+  const openDay = useCallback((d: Saved | null) => { setEntry(d); setDay(null); setFailed(false); setPicked(null); setReplay(0); setItem(null); setFriend(null); setOpen(false); if (d) { unfollow(); setTab('tag'); } }, []);
   useEffect(() => {
     if (!entry) return;
     let active = true;
-    load(entry.id).then((d) => active && setDay(d)).catch(() => {});
+    load(entry.id).then((d) => active && setDay(d)).catch(() => active && setFailed(true));
     return () => { active = false; };
   }, [entry]);
-  const track = useMemo(
-    () => (entry ? day && draw(day, picked, false) : rec.status === 'recording' && rec.day ? draw(rec.day, null, true) : null),
-    [entry, day, picked, rec.status, rec.day],
-  );
 
-  const choose = useCallback((next: Item | null) => {
-    setItem(next);
-    if (next) { setDays(false); setEntry(null); setDay(null); }
-    if (next) setOpen(false);
-  }, []);
+  const recording = rec.status === 'recording';
+  const track = useMemo(() => (entry ? day && draw(day, picked, false) : recording && rec.day ? draw(rec.day, null, true) : null), [entry, day, picked, recording, rec.day]);
+  // Beim Start der Aufzeichnung zeigt die Karte auch gleich den eigenen Standort.
+  useEffect(() => { if (recording) { setTab('tag'); setEntry(null); if (!place.on) locate(); } }, [recording]);
+
+  const choose = useCallback((next: Item | null) => { setItem(next); setFriend(null); if (next) { setEntry(null); setDay(null); setOpen(false); setTab('karte'); unfollow(); } }, []);
   const onPick = useCallback(async (id: string | null) => { if (!entry) choose(id ? find(id) : null); }, [choose, entry]);
+  const showFriend = useCallback((l: Live, p: Profile) => { setFriend({ l, p }); setItem(null); setEntry(null); setOpen(false); setTab('karte'); unfollow(); }, []);
+  const go = (next: Tab) => { if (next === tab && next === 'tag') setEntry(null); if (next !== 'tag') { setEntry(null); setDay(null); } if (next !== 'karte') { setItem(null); setFriend(null); } setOpen(false); setTab(next); };
 
-  const sheet = Math.round(height * 0.42);
-  // Nur der erste Punkt: Danach bewegst du die Karte selbst.
-  const here = rec.status === 'recording' ? rec.day?.points[0] ?? null : null;
-  const target = useMemo(() => {
-    const pad = wide ? { left: 380, bottom: 0 } : { left: 0, bottom: sheet };
-    if (item) return { id: item.value.id, box: item.value.box, pad };
-    if (!entry && here) return { id: '', box: boxOf([{ lng: here.lng - 0.012, lat: here.lat - 0.008 }, { lng: here.lng + 0.012, lat: here.lat + 0.008 }]), pad };
-    if (!day?.points.length) return null;
+  const nav = 64 + Math.max(inset.bottom, 8), sheet = Math.round(height * (entry ? 0.46 : 0.44));
+  const [tall, setTall] = useState(0); // gemessene Höhe des Blatts unten
+  // Ganzseitig sind auf dem Handy nur Ansichten, bei denen die Karte nichts beiträgt.
+  const page = !wide && ((tab === 'tag' && !recording && !entry) || tab === 'freunde' || tab === 'ich');
+  const sheetOpen = !wide && !page && (tab === 'tag' || ((!!item || !!friend) && !open));
+  const target = useMemo<Target | null>(() => {
+    const pad = wide ? { left: 400, bottom: 0 } : { left: 0, bottom: sheet + 40 };
+    if (item) return { key: item.value.id, id: item.value.id, box: item.value.box, pad };
+    if (friend) return { key: `f:${friend.p.id}:${friend.l.updated_at}`, id: '', box: around([friend.l.lng, friend.l.lat]), pad };
+    if (!day?.points.length || !entry) return null;
     const g = picked === null ? null : day.segments[picked];
-    return { id: '', box: boxOf(g ? day.points.slice(g.from, g.to + 1) : day.points), pad };
-  }, [item, entry, here, day, picked, wide, sheet]);
+    return { key: `t:${entry.id}:${picked}`, id: '', box: boxOf(g ? day.points.slice(g.from, g.to + 1) : day.points), pad };
+  }, [item, friend, entry, day, picked, wide, sheet]);
+
+  const last = recording ? rec.day?.points.at(-1) : null;
+  const pins = useMemo<Pin[]>(() => {
+    const list: Pin[] = cloud.live.flatMap((l) => {
+      const p = cloud.friends.find((f) => f.id === l.user_id);
+      return p && Date.parse(l.expires_at) > Date.now() ? [{ id: p.id, name: p.name, color: p.color, at: [l.lng, l.lat] as [number, number] }] : [];
+    });
+    if (place.here) list.push({ id: 'ich', name: '', color: color.brand, at: place.here.at, me: true, acc: place.here.acc, heading: place.here.heading });
+    else if (last) list.push({ id: 'ich', name: '', color: color.brand, at: [last.lng, last.lat], me: true });
+    return list;
+  }, [cloud.live, cloud.friends, place.here, last]);
+
   const results = useMemo<Item[]>(() => {
-    if (query.trim()) return search(query);
-    const fav = areas.filter((a) => stars.includes(a.id));
-    return [...fav, ...areas.filter((a) => !stars.includes(a.id))].map((value) => ({ kind: 'area', value }));
-  }, [query, stars]);
-  const showSearch = () => { setDays(false); setEntry(null); setDay(null); setOpen(true); };
-  const listing = !days && !entry && (open || (wide && !item));
-  const dayPanel = (days || entry) && (
-    <View style={[s.detail, !wide && s.flat]}>
-      <View style={s.dayHead}>
-        {entry && <Pressable style={s.back} accessibilityRole="button" onPress={() => { openDay(null); setDays(true); }}><Text style={s.linkText}>Alle Tage</Text></Pressable>}
-        <Text style={[s.rowTitle, s.grow]}>{entry ? '' : 'Meine Tage'}</Text>
-        <Pressable style={s.icon} accessibilityRole="button" accessibilityLabel="Schließen" onPress={() => { openDay(null); setDays(false); }}><Text style={s.iconText}>✕</Text></Pressable>
-      </View>
-      {entry
-        ? <DayDetail entry={entry} day={day} picked={picked} onPick={setPicked} onGone={() => { openDay(null); setDays(true); }} />
-        : <DayList onOpen={openDay} />}
+    if (query.trim()) return search(query, settings.tours);
+    return [...areas.filter((a) => stars.includes(a.id)), ...areas.filter((a) => !stars.includes(a.id))].map((value) => ({ kind: 'area', value }));
+  }, [query, stars, settings.tours]);
+  const listing = tab === 'karte' && (open || (wide && !item && !friend));
+
+  const end = useCallback(async () => setReplay(0), []);
+  const moved = useCallback(async () => unfollow(), []);
+  const shown = useCallback(async () => setMapReady(true), []);
+
+  const searchBar = (
+    <View style={[s.bar, glass, lift]}>
+      {!wide && !open && <Image source={require('../assets/mark.png')} style={s.mark} accessibilityLabel="AlpNivo" />}
+      {!wide && open && <Round icon="back" label="Suche schließen" onPress={() => { setQuery(''); setOpen(false); }} />}
+      {wide && <View style={{ paddingLeft: 14 }}><Icon name="search" size={21} color={color.soft} /></View>}
+      <TextInput
+        style={s.input} value={query} placeholder={settings.tours ? 'Skigebiet, Piste, Lift, Tour' : 'Skigebiet, Piste oder Lift'} placeholderTextColor={color.soft}
+        onChangeText={(t) => { setQuery(t); setItem(null); setFriend(null); setOpen(true); }} onFocus={() => { setItem(null); setFriend(null); setOpen(true); }}
+        accessibilityLabel="Skigebiet, Piste oder Lift suchen" autoCorrect={false} returnKeyType="search"
+      />
+      {query !== '' && <Round icon="close" label="Suche leeren" onPress={() => setQuery('')} />}
     </View>
   );
-  const [dock, setDock] = useState(0);
-  const covered = wide ? 0 : item || dayPanel ? sheet : dock + 10;
-  const recorder = (
-    <Recorder
-      onDays={() => { openDay(null); setDays(true); }}
-      onSaved={openDay}
-    />
+  const detail = (bottom: number) => friend
+    ? <FriendCard name={friend.p.name} tint={friend.p.color} bottom={bottom} onClose={() => setFriend(null)} lines={[friend.l.activity ?? 'Abseits von Pisten und Liften', [ago(friend.l.updated_at), friend.l.alt ? `${num(friend.l.alt)} m Seehöhe` : null, friend.l.runs ? `${num(friend.l.runs)} Abfahrten` : null].filter(Boolean).join(' · ')]} />
+    : item && <Detail key={item.value.id} item={item} starred={stars.includes(item.value.id)} onStar={star} onClose={() => setItem(null)} onPick={choose} bottom={bottom} />;
+  const daySheet = (bottom: number) => entry
+    ? <DayDetail entry={entry} day={day} failed={failed} picked={picked} onPick={(i) => { setReplay(0); setPicked(i); }} onBack={() => openDay(null)} onReplay={() => setReplay(replay ? 0 : Date.now())} playing={!!replay} bottom={bottom} />
+    : <Recording onSaved={openDay} bottom={bottom} />;
+  const content: ReactNode = tab === 'tag' ? <DayHome onOpen={openDay} /> : tab === 'freunde' ? <Friends onShow={showFriend} /> : <Me />;
+  const badge = cloud.incoming.length;
+  const tabs = (
+    <View style={[s.tabs, wide ? s.tabsWide : { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, borderTopColor: 'rgba(1,30,69,0.08)', height: nav, paddingBottom: Math.max(inset.bottom, 8) }, !wide && glass]} accessibilityRole="tablist">
+      {TABS.map((x) => {
+        const on = x.key === tab;
+        return (
+          <Press key={x.key} role="tab" selected={on} label={x.key === 'freunde' && badge ? `Freunde, ${badge} neue Anfragen` : x.label} onPress={() => go(x.key)} style={s.tab}>
+            <View style={[s.tabIcon, on && { backgroundColor: color.ice }]}>
+              <Icon name={x.icon} size={23} color={on ? color.brand : color.soft} width={on ? 2.3 : 1.9} />
+              {x.key === 'freunde' && badge > 0 && <View style={s.dot} />}
+              {x.key === 'tag' && recording && <View style={s.dot} />}
+            </View>
+            <T style={{ fontFamily: on ? font.strong : font.medium, fontSize: 12, lineHeight: 15 }} c={on ? color.brand : color.soft}>{x.label}</T>
+          </Press>
+        );
+      })}
+    </View>
   );
+  const side = 14, floor = wide ? 0 : sheetOpen ? tall || sheet : nav;
 
   return (
     <View style={s.fill}>
       <StatusBar style="dark" />
       <View style={s.fill}>
-        <SkiMap dom={{ style: { flex: 1 }, scrollEnabled: false }} target={target} wide={wide} track={track} covered={covered} onPick={onPick} />
+        <SkiMap
+          dom={{ style: { flex: 1 }, scrollEnabled: false }} areas={PLACES} target={target} wide={wide && !welcome} look={settings.steep ? 'steil' : 'winter'} tours={settings.tours}
+          track={track} pins={pins} follow={place.follow && !entry} replay={replay} tour={welcome} still={settings.still || page} covered={welcome ? 0 : floor + (wide ? 0 : 8)}
+          onPick={onPick} onMoved={moved} onReady={shown} onReplayEnd={end}
+        />
       </View>
 
-      <View style={[s.panel, wide ? s.side : s.top, !wide && { top: inset.top + 10 }, !wide && listing && { bottom: inset.bottom + 10 }]} pointerEvents="box-none">
-        {wide && (
-          <View style={s.brand}>
-            <Image source={require('../assets/mark.png')} style={s.mark} accessible={false} />
-            <Image source={require('../assets/wordmark.png')} style={s.wordmark} resizeMode="contain" accessibilityLabel="AlpNivo" />
-          </View>
-        )}
-        <View style={s.bar}>
-          {!wide && !listing && <Image source={require('../assets/mark.png')} style={[s.mark, s.markInBar]} accessibilityLabel="AlpNivo" />}
-          <TextInput
-            style={s.input} value={query} placeholder="Skigebiet, Piste oder Lift suchen" placeholderTextColor={color.soft}
-            onChangeText={(t) => { setQuery(t); showSearch(); }} onFocus={showSearch}
-            accessibilityLabel="Skigebiet, Piste oder Lift suchen" autoCorrect={false} returnKeyType="search"
-          />
-          {(query !== '' || (open && !wide)) && (
-            <Pressable style={s.icon} accessibilityRole="button" accessibilityLabel="Suche schließen" onPress={() => { setQuery(''); setOpen(false); }}>
-              <Text style={s.iconText}>✕</Text>
-            </Pressable>
-          )}
-        </View>
-        {listing && (
-          <FlatList
-            style={s.list} data={results} keyExtractor={(i) => i.value.id} keyboardShouldPersistTaps="handled"
-            ListEmptyComponent={<Text style={s.empty}>Nichts gefunden. Probier den Namen des Skigebiets, zum Beispiel „Ischgl“.</Text>}
-            ListFooterComponent={<Text style={s.note}>Pistendaten vom {built.split('-').reverse().join('.')}. Es wird nicht angezeigt, ob Pisten und Lifte gerade offen sind.</Text>}
-            renderItem={({ item: i }) => <Row item={i} starred={stars.includes(i.value.id)} onPress={() => choose(i)} />}
-          />
-        )}
-        {wide && item && !listing && <Detail item={item} starred={stars.includes(item.value.id)} onStar={star} onClose={() => setItem(null)} onArea={choose} />}
-        {wide && dayPanel}
-        {wide && <View style={s.dock}>{recorder}</View>}
-      </View>
-
-      {!wide && !item && !open && !dayPanel && <View style={[s.bottom, { bottom: inset.bottom + 10 }]} onLayout={(e) => setDock(e.nativeEvent.layout.height)}>{recorder}</View>}
-      {!wide && dayPanel && <View style={[s.sheet, { height: sheet + inset.bottom, paddingBottom: inset.bottom }]}>{dayPanel}</View>}
-      {!wide && item && !open && (
-        <View style={[s.sheet, { maxHeight: sheet + inset.bottom, paddingBottom: inset.bottom }]}>
-          <Detail item={item} starred={stars.includes(item.value.id)} onStar={star} onClose={() => setItem(null)} onArea={choose} />
+      {!welcome && !page && !(open && !wide) && (
+        <View style={[s.controls, { right: 10, top: wide ? 16 : inset.top + (tab === 'karte' ? 76 : 12) }]} pointerEvents="box-none">
+          <Round icon="layers" label="Kartenansicht" onPress={() => setLayers(true)} size={48} style={[glass, lift]} active={settings.tours || settings.steep} />
+          <Round icon="locate" label={place.on ? 'Zu meinem Standort' : 'Meinen Standort zeigen'} fill={place.follow} onPress={() => { setItem(null); setFriend(null); locate(); }} size={48} style={[glass, lift]} active={place.on} />
         </View>
       )}
-    </View>
-  );
-}
 
-function Row({ item, starred, onPress }: { item: Item; starred: boolean; onPress: () => void }) {
-  const area = areaOf(item);
-  const sub =
-    item.kind === 'area' ? [item.value.region, `${num(km(item.value))} km Pisten`, `${item.value.lifts} Lifte`]
-    : item.kind === 'run' ? [grade[item.value.grade].label, area?.name]
-    : [item.value.type, area?.name];
-  return (
-    <Pressable style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={onPress} accessibilityRole="button">
-      <Badge item={item} />
-      <View style={s.grow}>
-        <Text style={s.rowTitle} numberOfLines={1}>{label(item)}{starred ? '  ★' : ''}</Text>
-        <Text style={s.sub} numberOfLines={1}>{sub.filter(Boolean).join(', ')}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function Badge({ item }: { item: Item }) {
-  if (item.kind === 'area') return null;
-  const run = item.kind === 'run';
-  return (
-    <View style={[s.badge, run ? { backgroundColor: grade[item.value.grade].color } : s.liftBadge]}>
-      <Text style={s.badgeText} numberOfLines={1}>{run ? (item.value.ref ?? '').slice(0, 4) : 'Lift'}</Text>
-    </View>
-  );
-}
-
-function Detail({ item, starred, onStar, onClose, onArea }: {
-  item: Item; starred: boolean; onStar: (id: string) => void; onClose: () => void; onArea: (i: Item) => void;
-}) {
-  const area = areaOf(item);
-  const v = item.value;
-  const facts: [string, string][] = [];
-  if (item.kind !== 'area') {
-    if (item.value.len) facts.push(['Länge', metres(item.value.len)]);
-    if (v.lo !== null && v.hi !== null) facts.push(['Höhenmeter', `${num(v.hi - v.lo)} m`]);
-  } else facts.push(['Pisten', `${num(km(item.value), 1)} km`], ['Lifte', String(item.value.lifts)]);
-  if (v.lo !== null && v.hi !== null) facts.push(['Höhe', `${num(v.lo)}–${num(v.hi)} m`]);
-  if (item.kind === 'run') {
-    if (item.value.avg) facts.push(['Gefälle im Schnitt', `${item.value.avg} %`]);
-    if (item.value.steep) facts.push(['Steilste 100 m', `${item.value.steep} %`]);
-  }
-  if (item.kind === 'lift') {
-    if (item.value.persons) facts.push(['Personen', String(item.value.persons)]);
-    if (item.value.perHour) facts.push(['Pro Stunde', num(item.value.perHour)]);
-    if (item.value.seconds) facts.push(['Fahrzeit', `${num(item.value.seconds / 60, 1)} min`]);
-  }
-  return (
-    <ScrollView style={s.detail} contentContainerStyle={s.detailBody}>
-      <View style={s.head}>
-        <Badge item={item} />
-        <Text style={s.h1} accessibilityRole="header">{label(item)}</Text>
-        {item.kind === 'area' && (
-          <Pressable style={s.icon} onPress={() => onStar(v.id)} accessibilityRole="button" accessibilityLabel={starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}>
-            <Text style={s.iconText}>{starred ? '★' : '☆'}</Text>
-          </Pressable>
-        )}
-        <Pressable style={s.icon} onPress={onClose} accessibilityRole="button" accessibilityLabel="Schließen"><Text style={s.iconText}>✕</Text></Pressable>
-      </View>
-      <Text style={s.sub}>{item.kind === 'area' ? item.value.region : item.kind === 'run' ? grade[item.value.grade].label : item.value.type}</Text>
-      {area && (
-        <Pressable onPress={() => onArea({ kind: 'area', value: area })} accessibilityRole="link" style={s.link}><Text style={s.linkText}>{area.name}</Text></Pressable>
+      {!wide && !welcome && !page && tab === 'karte' && (
+        <View style={[s.top, { top: inset.top + 10, left: side, right: side }, open && { bottom: nav + 10 }]} pointerEvents="box-none">
+          {searchBar}
+          {listing && <View style={[s.drop, lift]}><Results items={results} stars={stars} onPick={choose} query={query} bottom={8} /></View>}
+        </View>
       )}
-      {item.kind === 'area' && <Mix area={item.value} />}
-      <View style={s.facts}>
-        {facts.map(([k, t]) => (
-          <View key={k} style={s.fact}><Text style={s.sub}>{k}</Text><Text style={s.value}>{t}</Text></View>
-        ))}
-      </View>
-      {item.kind === 'area' && item.value.web && (
-        <Pressable onPress={() => Linking.openURL((item.value as Area).web!)} accessibilityRole="link" style={s.link}><Text style={s.linkText}>Website des Skigebiets</Text></Pressable>
-      )}
-    </ScrollView>
-  );
-}
-
-function Mix({ area }: { area: Area }) {
-  const parts = (['blau', 'rot', 'schwarz', 'route'] as const).filter((k) => area.km[k] > 0);
-  if (!parts.length) return null;
-  return (
-    <View>
-      <View style={s.mix}>{parts.map((k) => <View key={k} style={{ flex: area.km[k], backgroundColor: grade[k].color }} />)}</View>
-      <View style={s.legend}>
-        {parts.map((k) => (
-          <View key={k} style={s.legendItem}>
-            <View style={[s.dot, { backgroundColor: grade[k].color }]} />
-            <Text style={s.sub}>{grade[k].label} {num(area.km[k], 1)} km</Text>
+      {sheetOpen && !welcome && (
+        <Appear key={tab === 'tag' ? entry?.id ?? 'lauf' : item?.value.id ?? friend?.p.id} from={40} style={[s.sheet, lift, entry ? { height: sheet } : { maxHeight: tab === 'tag' ? Math.round(height * 0.62) : sheet }]}>
+          <View style={s.shrink} onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))}>
+          <View style={s.grip} />
+          {tab === 'tag' ? daySheet(nav) : detail(nav)}
           </View>
-        ))}
-      </View>
+        </Appear>
+      )}
+      {page && !welcome && (
+        <View style={[StyleSheet.absoluteFill, s.page]}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: inset.top + 18, paddingBottom: nav + 24, paddingHorizontal: 16 }}>
+            <Appear key={tab} style={s.stack}><T kind="h1" accessibilityRole="header">{TITLES[tab]}</T>{content}</Appear>
+          </ScrollView>
+        </View>
+      )}
+      {!wide && !welcome && tabs}
+
+      {wide && !welcome && (
+        <View style={[s.side, lift]}>
+          <View style={s.brand}><Image source={require('../assets/mark.png')} style={s.brandMark} accessible={false} /><Image source={require('../assets/wordmark.png')} style={s.wordmark} resizeMode="contain" accessibilityLabel="AlpNivo" /></View>
+          {tabs}
+          <View style={s.sideBody}>
+            {tab === 'karte' ? <><View style={{ padding: 14, paddingBottom: 4 }}>{searchBar}</View>{listing ? <Results items={results} stars={stars} onPick={choose} query={query} bottom={14} /> : detail(0)}</>
+              : tab === 'tag' && (entry || recording) ? daySheet(0)
+              : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: 28 }}><Appear key={tab} style={s.stack}>{content}</Appear></ScrollView>}
+          </View>
+        </View>
+      )}
+
+      {welcome && (
+        <View style={[StyleSheet.absoluteFill, s.welcome, wide && s.welcomeWide]} pointerEvents="box-none">
+          <ScrollView style={[s.welcomeCard, lift, wide && s.welcomeCardWide, { maxHeight: height - inset.top - 40 }]} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingBottom: 20 + inset.bottom, gap: 14 }}>
+            <View style={s.brandRow}><Image source={require('../assets/mark.png')} style={s.welcomeMark} accessible={false} /><Image source={require('../assets/wordmark.png')} style={s.welcomeName} resizeMode="contain" accessibilityLabel="AlpNivo" /></View>
+            <T style={{ marginBottom: 2 }}>{cloud.invite ? 'Du wurdest eingeladen! Erstell dein Konto, dann fahrt ihr gemeinsam.' : 'Österreichs Pisten in 3D, deine Skitage und deine Freunde in einer App.'}</T>
+            {wide || form ? <AuthForm key={form} start={form ?? 'neu'} /> : (
+              <>
+                <Button label="Konto erstellen" onPress={() => setForm('neu')} />
+                <Button kind="plain" label="Ich habe schon ein Konto" onPress={() => setForm('ein')} />
+              </>
+            )}
+            <Button kind="ghost" label="Ohne Konto umsehen" onPress={stay} />
+          </ScrollView>
+        </View>
+      )}
+      <Dialog open={layers} onClose={() => setLayers(false)} title="Karte"><MapSettings bare /></Dialog>
+      <PasswordDialog />
+      <Asker />
+      <Toaster bottom={(wide ? 0 : floor) + 24} />
+      <Intro ready={started} />
     </View>
   );
 }
 
-// flexGrow statt flex: Die Kurzform wird im Web von flexGrow: 0 in „detail“ überschrieben.
-const flat = { marginTop: 0, flexGrow: 1, flexShrink: 1, flexBasis: 0 };
-const shadow = { boxShadow: '0 2px 14px rgba(20, 36, 58, 0.18)' };
 const s = StyleSheet.create({
   fill: { flex: 1, backgroundColor: color.snow },
-  grow: { flex: 1, minWidth: 0 },
-  panel: { position: 'absolute' },
-  side: { left: 16, top: 16, bottom: 16, width: 360 },
-  top: { left: 10, right: 10 },
-  bar: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.paper, borderRadius: 10, ...shadow },
-  input: { flex: 1, minWidth: 0, height: 50, paddingHorizontal: 16, fontSize: 16, color: color.ink },
-  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  iconText: { fontSize: 20, color: color.ink },
-  list: { marginTop: 8, flexShrink: 1, flexGrow: 0, backgroundColor: color.paper, borderRadius: 10, ...shadow },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: color.line },
-  pressed: { backgroundColor: color.snow },
-  rowTitle: { fontSize: 16, fontWeight: '600', color: color.ink },
-  sub: { fontSize: 14, color: color.soft, marginTop: 1 },
-  empty: { padding: 16, fontSize: 15, lineHeight: 22, color: color.ink },
-  note: { padding: 16, fontSize: 13, lineHeight: 18, color: color.soft },
-  badge: { minWidth: 34, height: 26, paddingHorizontal: 5, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  liftBadge: { backgroundColor: '#6B3FA0', borderRadius: 5 },
-  badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.paper, borderTopLeftRadius: 14, borderTopRightRadius: 14, ...shadow },
-  flat,
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, backgroundColor: color.paper, borderRadius: 10, ...shadow },
-  mark: { width: 34, height: 34, borderRadius: 8 },
-  markInBar: { marginLeft: 8, marginRight: -6 },
-  wordmark: { width: 100, height: 26 },
-  dock: { marginTop: 'auto', paddingTop: 8 },
-  bottom: { position: 'absolute', left: 10, right: 10 },
-  dayHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
-  back: { minHeight: 44, justifyContent: 'center' },
-  detail: { flexGrow: 0, flexShrink: 1, marginTop: 8, backgroundColor: color.paper, borderRadius: 10 },
-  detailBody: { padding: 16, paddingTop: 8, gap: 6 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  h1: { flex: 1, fontSize: 21, lineHeight: 27, fontWeight: '700', color: color.ink },
-  link: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' },
-  linkText: { fontSize: 15, color: '#0A58A8', textDecorationLine: 'underline' },
-  mix: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 8 },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, marginTop: 6 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, marginTop: 8 },
-  fact: { width: '50%', paddingRight: 8 },
-  value: { fontSize: 18, fontWeight: '600', color: color.ink, fontVariant: ['tabular-nums'] },
+  controls: { position: 'absolute', gap: 10 },
+  top: { position: 'absolute' },
+  bar: { flexDirection: 'row', alignItems: 'center', minHeight: 54, borderRadius: 27, paddingHorizontal: 5 },
+  input: { flex: 1, minWidth: 0, height: 52, paddingHorizontal: 10, fontFamily: font.medium, fontSize: 16, color: color.ink, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
+  mark: { width: 38, height: 38, borderRadius: 13, marginLeft: 4 },
+  drop: { marginTop: 10, backgroundColor: color.paper, borderRadius: 26, flexShrink: 1, overflow: 'hidden' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.paper, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  shrink: { flexShrink: 1, minHeight: 0 },
+  grip: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: '#C9D5E1', marginTop: 9 },
+  page: { backgroundColor: color.snow },
+  stack: { gap: 16 },
+  tabs: { flexDirection: 'row' },
+  tabsWide: { paddingHorizontal: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: color.line },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 54 },
+  tabIcon: { width: 54, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', top: 3, right: 10, width: 10, height: 10, borderRadius: 5, backgroundColor: color.bad, borderWidth: 2, borderColor: '#fff' },
+  side: { position: 'absolute', left: 16, top: 16, bottom: 16, width: 372, borderRadius: 28, backgroundColor: color.snow, overflow: 'hidden' },
+  sideBody: { flex: 1, minHeight: 0 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 6 },
+  brandMark: { width: 38, height: 38, borderRadius: 11 },
+  wordmark: { width: 112, height: 30 },
+  welcome: { justifyContent: 'flex-end' },
+  welcomeWide: { justifyContent: 'center', paddingLeft: 48 },
+  welcomeCard: { flexGrow: 0, backgroundColor: 'rgba(255,255,255,0.96)', borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+  welcomeCardWide: { width: 420, borderRadius: 32 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  welcomeMark: { width: 48, height: 48, borderRadius: 14 },
+  welcomeName: { width: 138, height: 38 },
 });

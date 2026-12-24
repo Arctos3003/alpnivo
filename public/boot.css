@@ -1,0 +1,26 @@
+/* Startanimation. Läuft schon, bevor die App geladen ist, deshalb ohne JavaScript. */
+html, body { height: 100%; }
+body { overflow: hidden; margin: 0; background: #EEF3F8; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+#root { display: flex; height: 100%; flex: 1; }
+#intro { position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center; justify-items: center; gap: 22px; overflow: hidden;
+  background: radial-gradient(120% 70% at 50% 34%, #FFFFFF 0%, #E6F1FB 48%, #C4DDF4 100%); transition: opacity .55s ease, visibility 0s .55s; }
+#intro.weg { opacity: 0; visibility: hidden; pointer-events: none; }
+#intro.weg svg { transform: scale(1.35); }
+#intro svg { width: min(46vw, 196px); height: auto; border-radius: 27.5%; box-shadow: 0 26px 60px rgba(0, 62, 130, .32), 0 4px 12px rgba(0, 62, 130, .16); transition: transform .6s cubic-bezier(.5, 0, .2, 1); animation: tile .7s cubic-bezier(.2, 1.3, .4, 1) both; }
+#intro .far { animation: rise .8s .1s cubic-bezier(.16, 1, .3, 1) both; }
+#intro .near { animation: rise .9s .22s cubic-bezier(.16, 1, .3, 1) both; }
+#intro .ski { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1s .72s cubic-bezier(.45, .05, .35, 1) forwards; }
+#intro .cable { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .45s .6s ease-out forwards; }
+#intro .ride { animation: ride 1.35s .85s cubic-bezier(.2, .75, .3, 1) both; }
+#intro .sway { transform-box: view-box; transform-origin: 803px 305px; animation: sway 1.7s .85s ease-out both; }
+#intro .name { overflow: hidden; padding: 0 4px; }
+#intro .name img { display: block; width: min(44vw, 186px); height: auto; animation: name .7s 1.15s cubic-bezier(.16, 1, .3, 1) both; }
+#intro i { position: absolute; top: -12px; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 5px rgba(0, 98, 196, .22); animation: snow linear infinite; }
+@keyframes tile { from { transform: scale(.72); opacity: 0 } }
+@keyframes rise { from { transform: translateY(430px) } }
+@keyframes draw { to { stroke-dashoffset: 0 } }
+@keyframes ride { from { transform: translate(170px, -75px) } }
+@keyframes sway { 0% { transform: rotate(9deg) } 45% { transform: rotate(-6deg) } 70% { transform: rotate(3deg) } 100% { transform: rotate(0) } }
+@keyframes name { from { transform: translateY(110%); opacity: 0 } }
+@keyframes snow { to { transform: translate(34px, 105vh) } }
+@media (prefers-reduced-motion: reduce) { #intro *, #intro svg { animation-duration: .01s !important; animation-delay: 0s !important } #intro i { display: none } }

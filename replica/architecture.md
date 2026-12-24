@@ -9,7 +9,8 @@
   sehr flache Lifte werden übersehen.
 - Karte: MapLibre GL JS 5 als Expo-DOM-Komponente, damit 3D auf iOS, Android und Web gleich läuft.
   Version 5, weil 6 nur als ES-Modul mit separatem Worker kommt.
-- Backend: Supabase-Projekt `ski-app` (xxkfvdrauisahiyzhsay), Region eu-central-1, noch leer.
+- Backend: Supabase-Projekt `ski-app` (xxkfvdrauisahiyzhsay), Region eu-central-1.
+- 3D: Gelände malt ein Web Worker (`src/map/relief.ts`), Lifte, Kabinen und Bäume zeichnet three.js als Karten-Ebene (`src/map/scene.ts`).
 
 ## Kosten: 0 Euro
 
@@ -22,21 +23,20 @@ Datenbank und Speicher sind begrenzt (Tracks komprimieren), und das Projekt paus
 | --- | --- | --- |
 | Pisten, Lifte, Skigebiete | in der App (`data/`) | rund 8 MB, offline durchsuchbar, spart Datenbank |
 | Laufende Aufzeichnung | AsyncStorage, alle 20 Punkte | ohne Netz, übersteht Abstürze |
-| Fertiger Track (GPS-Punkte) | Supabase Storage, 1 komprimierte Datei pro Tag | Millionen Zeilen vermeiden |
+| Fertiger Track (GPS-Punkte) | Postgres `tracks`, 1 komprimierte Zeile pro Tag, nur für den Besitzer | Millionen Zeilen vermeiden, dieselben Zugriffsregeln |
 | Tagesstatistik, Abfahrten | Postgres | Abfragen, Vergleiche |
 | Live-Standort | Postgres, nur letzter Punkt, mit Ablaufzeit | keine Bewegungshistorie |
 | Schnee, Wetter, Lawinen | Postgres-Cache, geplanter Job | Quelle nicht pro Nutzer abfragen |
 
 ## Tabellen
 
-profiles, ski_days, day_segments, friendships,
-location_shares, live_locations, resort_conditions
+profiles, friend_codes, friendships, days, tracks, kudos, live (siehe `supabase/migrations/`)
 
 ## Zugriff
 
 - Row Level Security auf jeder Tabelle.
-- Bedingungen: öffentlich lesbar, nur der Server schreibt.
-- Skitage: nur Besitzer, außer ausdrücklich mit Freunden geteilt.
+- Skitage: Zahlen für bestätigte Freunde (abschaltbar), der Weg nur für den Besitzer.
+- Freundschaften entstehen nur über Code und Bestätigung. Codes raten wird gebremst.
 - Live-Standort: nur ausgewählte Freunde und nur bis `expires_at`; danach löschen.
 - Der service_role-Key kommt nie in die App.
 
@@ -64,6 +64,5 @@ Export möglich, Start und Ende eines Tracks beim Teilen verbergbar.
 
 1. Karte Österreich mit Suche (ohne Konto): fertig
 2. Aufzeichnung, Lift-Erkennung, Tagesstatistik: gebaut, Test auf echtem Gerät offen
-3. Konto und Sync
+3. Konto, Sync, Freunde und Live-Standort: gebaut
 4. Schnee, Wetter, Lawinen
-5. Freunde und Live-Standort

@@ -31,7 +31,7 @@ self.addEventListener('fetch', (e) => {
     if (!u.pathname.startsWith(BASE)) return;
     if (e.request.mode === 'navigate') {
       e.waitUntil(fill().catch(() => {}));
-      e.respondWith(fetch(e.request).then((r) => (r.ok ? r : Promise.reject())).catch(() => caches.match(BASE)));
+      e.respondWith(fetch(e.request).then((r) => (r.ok ? r : Promise.reject())).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) ?? caches.match(BASE)));
     } else e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
   } else if (u.hostname === 'tiles.openfreemap.org' || u.pathname.startsWith('/elevation-tiles-prod/')) e.respondWith(tile(e.request));
 });

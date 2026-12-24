@@ -2,12 +2,12 @@
 
 <img src="assets/logo.png" width="220" alt="AlpNivo">
 
-Private 3D-Skikarte für Österreich, für iOS, Android und Web. Ohne Abo, ohne Konto.
+Private 3D-Ski-App für Österreich, für iOS, Android und Web. Ohne Abo. Ein Konto braucht nur, wer Freunde oder Sicherung will.
 
-
-Fertig: 3D-Karte mit Pisten und Liften, Suche, Details zu Gebiet, Piste und Lift, Favoriten,
-Skitage aufzeichnen mit Lift-Erkennung und Taschenmodus.
-Als Nächstes: auf echten Handys testen, dann Konto und Sync. Plan in `replica/architecture.md`, Funktionsliste in `replica/features.csv`.
+Fertig: 3D-Karte mit gemaltem Gelände, fahrenden Liften, Bäumen und Häusern, Suche, eigener Standort, Hangneigung,
+Skitouren (in den Einstellungen einschaltbar), Skitage mit Namen der Lifte und Pisten, Höhenprofil und Abspielen,
+Konto mit Sicherung, Freunde mit Rangliste, Kudos und befristetem Live-Standort.
+Als Nächstes: Test auf echten Handys, dann Schnee, Wetter und Lawinen. Plan in `replica/architecture.md`, Funktionsliste in `replica/features.csv`.
 
 ## Starten
 
@@ -30,7 +30,24 @@ Am iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Danach sta
 Bei gesperrtem iPhone: mit einer anderen App aufzeichnen, als GPX exportieren und unter „Meine Tage“ einlesen.
 
 Im Browser und in Expo Go muss der Bildschirm an bleiben, dafür gibt es den Taschenmodus. Am Handy braucht die
-Web-Version HTTPS, sonst gibt der Browser keinen Standort frei. Skitage liegen nur auf dem jeweiligen Gerät.
+Web-Version HTTPS, sonst gibt der Browser keinen Standort frei. Ohne Konto liegen Skitage nur auf dem Gerät.
+
+## Konten (Supabase)
+
+Projekt `ski-app`, Tabellen und Regeln in `supabase/migrations/`. Nach jeder Änderung an den Regeln `supabase/tests/zugriff.sql`
+im SQL-Editor ausführen: Der Test legt drei erfundene Personen an, prüft, wer was sieht, und bricht am Ende absichtlich ab,
+damit nichts gespeichert bleibt. Er muss mit „0 Fehler“ enden.
+
+Einstellungen, die nur im Dashboard gehen:
+
+- Neue Konten erlauben oder sperren: Authentication → Sign In / Providers → „Allow new users to sign up“
+- „Confirm email“ aus, weil der Gratis-Versand Mails nur an Mitglieder der eigenen Supabase-Organisation schickt.
+  Aus demselben Grund setzt man das Passwort anderer Personen im Dashboard zurück.
+- Authentication → URL Configuration: Site URL und Redirect URL `https://arctos3003.github.io/alpnivo/`
+
+In der App steht nur der öffentliche Schlüssel (`src/config.ts`). Der geheime gehört nie in dieses Repo.
+`npm audit` meldet Schwachstellen in `domutils`, `css-what` und `minimatch`. Sie betreffen das Einlesen fremder SVG-Dateien und
+das Bauen der App; AlpNivo liest keine fremden SVG-Dateien.
 
 ## Daten
 
