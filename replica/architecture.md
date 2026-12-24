@@ -26,16 +26,19 @@ Datenbank und Speicher sind begrenzt (Tracks komprimieren), und das Projekt paus
 | Fertiger Track (GPS-Punkte) | Postgres `tracks`, 1 komprimierte Zeile pro Tag, nur für den Besitzer | Millionen Zeilen vermeiden, dieselben Zugriffsregeln |
 | Tagesstatistik, Abfahrten | Postgres | Abfragen, Vergleiche |
 | Live-Standort | Postgres, nur letzter Punkt, mit Ablaufzeit | keine Bewegungshistorie |
+| Favoriten, Startgebiet, ausgeblendete Bezirke | Gerät, mit Konto auch Postgres `prefs`, der neuere Stand gewinnt | Safari und Home-Bildschirm-App haben getrennte Speicher |
 | Schnee, Wetter, Lawinen | Postgres-Cache, geplanter Job | Quelle nicht pro Nutzer abfragen |
 
 ## Tabellen
 
-profiles, friend_codes, friendships, days, tracks, kudos, live (siehe `supabase/migrations/`)
+profiles, friend_codes, friendships, days, tracks, kudos, live, prefs (siehe `supabase/migrations/`)
 
 ## Zugriff
 
 - Row Level Security auf jeder Tabelle.
 - Skitage: Zahlen für bestätigte Freunde (abschaltbar), der Weg nur für den Besitzer.
+- Favoriten, Startgebiet und Bezirke: nur die Person selbst, auch Freunde nicht.
+- Eine Testfahrt verlässt das Gerät nie.
 - Freundschaften entstehen nur über Code und Bestätigung. Codes raten wird gebremst.
 - Live-Standort: nur ausgewählte Freunde und nur bis `expires_at`; danach löschen.
 - Der service_role-Key kommt nie in die App.
@@ -50,6 +53,7 @@ profiles, friend_codes, friendships, days, tracks, kudos, live (siehe `supabase/
 | Lawinenbericht | amtliche Warndienste | | prüfen |
 | Höhenmodell | Tilezen Joerd (AWS) | Nennung | in Nutzung |
 | Hintergrundkarte | OpenFreeMap | Nennung | in Nutzung |
+| Bezirksgrenzen | OpenStreetMap über OpenFreeMap | ODbL, Nennung | in Nutzung |
 | Offene Lifte/Pisten | Betreiber oder Datenanbieter, Vertrag | | OFFEN |
 
 SNOWGRID ist ein Modell für Naturschnee, keine Pistenschneehöhe.

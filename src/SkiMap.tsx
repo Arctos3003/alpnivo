@@ -3,6 +3,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibregl from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
+import { areas, districts, find, km, visible } from './data';
 import { prepareRelief } from './map/relief';
 import { SkiScene, type LiftLine } from './map/scene';
 import { attribution, relief, style } from './mapStyle';
@@ -11,7 +12,9 @@ import type { Box, Look, Pin, Target, Track } from './types';
 
 type Props = {
   dom?: import('expo/dom').DOMProps;
-  areas: { id: string; n: string; km: number; at: [number, number] }[];
+  stars: string[]; // Lieblings-Skigebiete
+  off: string[]; // ausgeblendete Bezirke
+  first: { box: Box; near: boolean } | null; // Ausschnitt beim Öffnen: Startgebiet (near) oder alle Favoriten
   target: Target | null;
   wide: boolean;
   look: Look;
@@ -47,6 +50,12 @@ function icons(m: maplibregl.Map) {
       c.beginPath(); c.roundRect(1, 1, 20, 16, 8); c.fillStyle = v.color; c.fill(); c.lineWidth = 1.6; c.strokeStyle = '#fff'; c.stroke();
     }), { pixelRatio: 2, stretchX: [[18, 26]], stretchY: [[16, 20]], content: [10, 4, 34, 32] });
   }
+  m.addImage('star', draw(38, 38, (c) => {
+    c.beginPath(); c.arc(19, 19, 16, 0, 7); c.fillStyle = '#FFB400'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke();
+    c.beginPath();
+    for (let i = 0; i < 10; i++) { const r = i % 2 ? 4.4 : 10, a = (i * Math.PI) / 5 - Math.PI / 2; c.lineTo(19 + r * Math.cos(a), 19.6 + r * Math.sin(a)); }
+    c.closePath(); c.fillStyle = '#fff'; c.lineJoin = 'round'; c.lineWidth = 1.6; c.fill(); c.stroke();
+  }), { pixelRatio: 2 });
   m.addImage('area', draw(28, 28, (c) => {
     c.beginPath(); c.arc(14, 14, 11.5, 0, 7); c.fillStyle = color.brand; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#fff'; c.stroke();
     c.beginPath(); c.moveTo(6.5, 18.5); c.lineTo(12.2, 9.5); c.lineTo(15, 13.6); c.lineTo(16.8, 11.4); c.lineTo(21.5, 18.5); c.closePath(); c.fillStyle = '#fff'; c.fill();
@@ -62,6 +71,14 @@ function uphill(box: Box, lifts: LiftLine[], lanes: [number, number][][]) {
   for (const l of lanes) sum(l[l.length - 1], l[0]);
   return x || y ? (Math.atan2(x, y) * 180) / Math.PI : 0;
 }
+const y01 = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
+/** Ausschnitt selbst berechnen: cameraForBounds trifft mit 3D-Gelände daneben. */
+function frame([w, south, e, north]: Box, width: number, height: number, bearing: number): { center: [number, number]; zoom: number } {
+  const turn = (bearing * Math.PI) / 180, dx = (e - w) / 360, dy = y01(north) - y01(south);
+  const across = Math.abs(dx * Math.cos(turn)) + Math.abs(dy * Math.sin(turn)), along = Math.abs(dx * Math.sin(turn)) + Math.abs(dy * Math.cos(turn));
+  return { center: [(w + e) / 2, (south + north) / 2], zoom: Math.log2(Math.min(Math.max(80, width) / Math.max(across, 1e-6), Math.max(80, height) / Math.max(along * 0.7, 1e-6)) / 512) - 0.25 };
+}
+const FLAT = 10.3; // größter Zoom im Überblick über mehrere Gebiete, damit ihre Sterne sichtbar bleiben
 
 /** Mitte eines Skigebiets: der Lift, der allen anderen am nächsten liegt. Die Mitte des Rahmens wäre oft ein leeres Tal. */
 function heart(box: Box, lifts: LiftLine[]): [number, number] {
@@ -70,6 +87,31 @@ function heart(box: Box, lifts: LiftLine[]): [number, number] {
   let best = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as [number, number], least = Infinity;
   for (const p of mid) { const sum = mid.reduce((n, q) => n + Math.hypot((p[0] - q[0]) * 0.68, p[1] - q[1]), 0); if (sum < least) { least = sum; best = p; } }
   return best;
+}
+
+/** Erster Ausschnitt nach dem Öffnen */
+function opening(p: Props, e: HTMLElement) {
+  if (p.tour) return TOUR;
+  if (!p.first) return over(p.wide);
+  const padding = { left: p.wide ? 440 : 40, right: 50, top: 90, bottom: p.wide ? 40 : p.covered + 30 };
+  const f = frame(p.first.box, e.clientWidth - padding.left - padding.right, e.clientHeight - padding.top - padding.bottom, 0);
+  return { center: f.center, zoom: p.first.near ? Math.min(13, Math.max(11.8, f.zoom)) : Math.min(FLAT, f.zoom), pitch: 46, bearing: 0, padding };
+}
+/** Pisten, Lifte und Skigebiete in die Karte legen, ohne ausgeblendete Bezirke. Was fehlt, muss das Handy auch nicht berechnen. */
+function fill(m: maplibregl.Map, s: SkiScene, all: any[], { off, stars }: Props) {
+  const seen = new Map<string, boolean>();
+  const on = (id: string) => { let v = seen.get(id); if (v === undefined) { const i = find(id); seen.set(id, (v = !i || visible(i, off, stars))); } return v; };
+  const features = off.length ? all.filter((f) => on(f.properties.id)) : all;
+  s.lifts = []; s.lanes = [];
+  for (const { properties: p, geometry: g } of features) {
+    const paths: [number, number][][] = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    if (p.k === 'l') for (const path of paths) s.lifts.push({ id: p.id, t: p.t, path }); else s.lanes.push(...paths);
+  }
+  (m.getSource('ski') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features });
+  (m.getSource('areas') as maplibregl.GeoJSONSource).setData({
+    type: 'FeatureCollection',
+    features: areas.filter((a) => on(a.id)).map((a) => ({ type: 'Feature', properties: { id: a.id, n: a.name, km: km(a), s: stars.includes(a.id) }, geometry: { type: 'Point', coordinates: [(a.box[0] + a.box[2]) / 2, (a.box[1] + a.box[3]) / 2] } })),
+  });
 }
 
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
@@ -95,26 +137,28 @@ function pinElement(p: Pin) {
 }
 
 export default function SkiMap(props: Props) {
-  const { target, wide, look, tours, track, pins, follow, replay, tour, still, covered } = props;
+  const { target, wide, look, tours, track, pins, follow, replay, tour, still, covered, stars, off } = props;
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const scene = useRef<SkiScene | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const untouched = useRef(true);
+  const geo = useRef<any[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let m: maplibregl.Map | undefined, gone = false;
-    const home = () => (latest.current.tour ? TOUR : over(latest.current.wide));
+    const home = () => opening(latest.current, box.current!);
     (async () => {
       const painted = await prepareRelief();
       if (gone) return;
       try {
         m = new maplibregl.Map({
           container: box.current!, style: style(painted), ...home(), maxPitch: 78, maxZoom: 17.5, minZoom: 5.5,
-          attributionControl: false, canvasContextAttributes: { antialias: true }, maxTileCacheSize: 120,
+          attributionControl: false, canvasContextAttributes: { antialias: true, powerPreference: 'high-performance' }, maxTileCacheSize: 120,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 2), // iPhones hätten 3: mehr als doppelt so viel Arbeit, kaum zu sehen
         });
       } catch {
         setError('Dieses Gerät kann die 3D-Karte nicht anzeigen (WebGL fehlt).');
@@ -137,19 +181,10 @@ export default function SkiMap(props: Props) {
         const credit = live.getContainer().querySelector('.maplibregl-ctrl-attrib');
         if (!latest.current.wide) { credit?.classList.remove('maplibregl-compact-show'); credit?.removeAttribute('open'); }
         try {
-          const geo = (await import('../data/geo.json')).default as any;
+          geo.current = ((await import('../data/geo.json')).default as any).features;
+          for (const { properties: p } of geo.current) if (p.k === 'r') { const ref = /^(?:Piste )?(\d+[a-z]?)\b/.exec(p.n ?? '')?.[1]; if (ref) p.ref = ref; }
           const s = new SkiScene();
-          for (const f of geo.features) {
-            const p = f.properties as { id: string; k: string; t: string; n?: string; ref?: string }, g = f.geometry as any;
-            const paths: [number, number][][] = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-            if (p.k === 'l') paths.forEach((path) => s.lifts.push({ id: p.id, t: p.t, path }));
-            else { s.lanes.push(...paths); const ref = /^(?:Piste )?(\d+[a-z]?)\b/.exec(p.n ?? '')?.[1]; if (ref) p.ref = ref; }
-          }
-          (live.getSource('ski') as maplibregl.GeoJSONSource).setData(geo);
-          (live.getSource('areas') as maplibregl.GeoJSONSource).setData({
-            type: 'FeatureCollection',
-            features: latest.current.areas.map((a) => ({ type: 'Feature', properties: { id: a.id, n: a.n, km: a.km }, geometry: { type: 'Point', coordinates: a.at } })),
-          });
+          fill(live, s, geo.current, latest.current);
           s.still = calm() || latest.current.still;
           scene.current = s;
           (box.current as any).scene = s;
@@ -167,16 +202,24 @@ export default function SkiMap(props: Props) {
         }
       });
       live.on('click', (e) => {
-        const r = 14, area = live.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['area'] })[0];
+        const r = 14, area = live.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['star', 'area'] })[0];
         const hit = area ?? live.queryRenderedFeatures(e.point, { layers: ['hit', 'tour-hit'] })[0];
         latest.current.onPick(hit ? String(hit.properties.id) : null);
       });
-      live.on('mousemove', (e) => { live.getCanvas().style.cursor = live.queryRenderedFeatures(e.point, { layers: ['hit', 'tour-hit', 'area'] }).length ? 'pointer' : ''; });
+      live.on('mousemove', (e) => { if (live.isMoving()) return; live.getCanvas().style.cursor = live.queryRenderedFeatures(e.point, { layers: ['hit', 'tour-hit', 'area', 'star'] }).length ? 'pointer' : ''; });
     })();
     return () => { gone = true; m?.remove(); };
   }, []);
 
   useEffect(() => { if (scene.current) { scene.current.still = calm() || still; map.current?.triggerRepaint(); } }, [still, ready]);
+  // Favoriten und ausgeblendete Bezirke. Kurz warten, falls jemand mehrere Schalter nacheinander antippt.
+  const filled = useRef(false);
+  useEffect(() => {
+    if (!ready) return;
+    if (!filled.current) { filled.current = true; return; } // beim Laden schon geschehen
+    const t = setTimeout(() => { if (map.current && scene.current) { fill(map.current, scene.current, geo.current, latest.current); scene.current.refresh(); } }, 250);
+    return () => clearTimeout(t);
+  }, [stars, off, ready]);
   const shown = useRef<Look>('winter');
   useEffect(() => {
     if (!ready || shown.current === look) return;
@@ -184,15 +227,17 @@ export default function SkiMap(props: Props) {
     (map.current?.getSource('relief') as maplibregl.RasterTileSource | undefined)?.setTiles(relief(look));
   }, [look, ready]);
 
-  const loaded = useRef(false);
+  const loaded = useRef<string[] | null>(null);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     for (const l of ['tour', 'tour-edge', 'tour-hit', 'tour-name']) m.setLayoutProperty(l, 'visibility', tours ? 'visible' : 'none');
-    if (!tours || loaded.current) return;
-    loaded.current = true;
-    import('../data/touren.json').then((d) => (m.getSource('tours') as maplibregl.GeoJSONSource | undefined)?.setData(d.default as any)).catch(() => { loaded.current = false; });
-  }, [tours, ready]);
+    if (!tours || loaded.current === off) return;
+    loaded.current = off;
+    import('../data/touren.json').then((d) => (m.getSource('tours') as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection', features: (d.default as any).features.filter((f: any) => !off.includes(districts[f.properties.b].n)),
+    })).catch(() => { loaded.current = null; });
+  }, [tours, off, ready]);
 
   // Kamerafahrt zum ausgewählten Ziel, mit Blick bergauf
   useEffect(() => {
@@ -202,15 +247,15 @@ export default function SkiMap(props: Props) {
     m.setGlobalStateProperty('marked', target?.id ?? '');
     if (!target) return;
     untouched.current = false;
-    const bearing = uphill(target.box, scene.current!.lifts, scene.current!.lanes), turn = (bearing * Math.PI) / 180;
-    // Ausschnitt selbst berechnen: cameraForBounds trifft mit 3D-Gelände daneben.
     const pad = { top: 90, right: 50, left: 40 + target.pad.left, bottom: 40 + target.pad.bottom };
-    const [w, south, e, north] = target.box;
-    const y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
-    const dx = (e - w) / 360, dy = y(north) - y(south), across = Math.abs(dx * Math.cos(turn)) + Math.abs(dy * Math.sin(turn)), along = Math.abs(dx * Math.sin(turn)) + Math.abs(dy * Math.cos(turn));
-    const { clientWidth, clientHeight } = m.getContainer();
-    const fit = Math.min(Math.max(80, clientWidth - pad.left - pad.right) / Math.max(across, 1e-6), Math.max(80, clientHeight - pad.top - pad.bottom) / Math.max(along * 0.7, 1e-6));
-    let zoom = Math.min(15.3, Math.log2(fit / 512) - 0.25), center: [number, number] = [(w + e) / 2, (south + north) / 2];
+    const { clientWidth, clientHeight } = m.getContainer(), wideness = clientWidth - pad.left - pad.right, tallness = clientHeight - pad.top - pad.bottom;
+    if (target.flat) {
+      const f = frame(target.box, wideness, tallness, 0);
+      m.flyTo({ center: f.center, zoom: Math.min(FLAT, f.zoom), bearing: 0, pitch: 46, padding: pad, freezeElevation: true, duration: calm() ? 0 : 2000, curve: 1.3 });
+      return;
+    }
+    const bearing = uphill(target.box, scene.current!.lifts, scene.current!.lanes), f = frame(target.box, wideness, tallness, bearing);
+    let zoom = Math.min(15.3, f.zoom), center = f.center;
     if (target.id.startsWith('a:') && zoom < 13) { zoom = 13; center = heart(target.box, scene.current!.lifts); } // ab hier wirken Lifte und Bäume
     const view = { center, zoom, bearing, padding: pad, freezeElevation: true };
     if (!wide) {
@@ -245,6 +290,7 @@ export default function SkiMap(props: Props) {
   // Eigener Standort und Freunde
   const markers = useRef(new Map<string, maplibregl.Marker>());
   const seen = useRef(false);
+  const landing = useRef(false); // Anflug auf den Standort läuft noch
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
@@ -265,10 +311,22 @@ export default function SkiMap(props: Props) {
     untouched.current = false;
     const first = !seen.current;
     seen.current = true;
-    if (!first && m.isMoving()) return;
+    if (!first && (m.isMoving() || landing.current)) return;
     const p = m.project(me.at), { clientWidth: w, clientHeight: h } = m.getContainer(), left = latest.current.wide ? 390 : 0, low = h - latest.current.covered;
     if (first || p.x < left + (w - left) * 0.3 || p.x > left + (w - left) * 0.7 || p.y < low * 0.3 || p.y > low * 0.75) {
-      m.flyTo({ center: me.at, zoom: first ? Math.max(m.getZoom(), 14.4) : m.getZoom(), pitch: first ? 55 : m.getPitch(), padding: { left, right: 0, top: 60, bottom: latest.current.covered }, duration: calm() ? 0 : first ? 2200 : 900, freezeElevation: true });
+      const padding = { left, right: 0, top: 60, bottom: latest.current.covered };
+      if (!first) { m.easeTo({ center: me.at, padding, duration: calm() ? 0 : 900 }); return; }
+      // Ein grober Standort braucht Abstand, damit der ganze Kreis zu sehen ist.
+      const room = Math.log2((78271.5 * Math.cos((me.at[1] * Math.PI) / 180) * Math.min(w - left, low - 60) * 0.4) / (me.acc || 5));
+      const zoom = Math.min(Math.max(m.getZoom(), 14.4), room);
+      // Beim Flug fehlen am Ziel noch die Höhendaten. Erst danach trifft die Kamera den Punkt genau, im Gebirge sonst oft kilometerweit daneben.
+      landing.current = true;
+      m.flyTo({ center: me.at, zoom, pitch: 35, padding, duration: calm() ? 0 : 2200, freezeElevation: true });
+      m.once('idle', () => {
+        landing.current = false;
+        const now = latest.current, spot = now.pins.find((p) => p.me);
+        if (now.follow && spot) m.easeTo({ center: spot.at, zoom, pitch: 55, padding: { ...padding, bottom: now.covered }, duration: calm() ? 0 : 900 });
+      });
     }
   }, [pins, follow, ready]);
   useEffect(() => { if (!follow) seen.current = false; }, [follow]);
@@ -318,7 +376,7 @@ export default function SkiMap(props: Props) {
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
-    if (!tour) { if (untouched.current) m.flyTo({ ...over(latest.current.wide), duration: calm() ? 0 : 2600 }); return; }
+    if (!tour) { if (untouched.current) m.flyTo({ ...opening(latest.current, box.current!), duration: calm() ? 0 : 2600 }); return; }
     m.jumpTo(TOUR);
     if (calm()) return;
     let frame = 0, last = 0, started = false, pace = 16, begin = 0;

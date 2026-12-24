@@ -1,27 +1,35 @@
 // Laufende Aufzeichnung und gespeicherte Skitage. Außerhalb von React, damit der Hintergrunddienst schreiben kann.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import * as Location from 'expo-location';
+import type { LocationObject } from 'expo-location';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { analyse, pack, parseGpx, unpack, type Day, type Point, type Stats } from './analyse';
-import { describe } from '../nearby';
+import { allow, follow } from '../gps';
+import { pretend } from '../locate';
+import { demoTrip, describe } from '../nearby';
 import * as background from './background';
+import { rideAt } from './demo';
 
-export type Saved = { id: string; start: number; end: number; stats: Stats; area?: string | null; cloud?: string };
+export type Saved = { id: string; start: number; end: number; stats: Stats; area?: string | null; cloud?: string; test?: boolean };
 type State = {
   status: 'loading' | 'idle' | 'starting' | 'recording' | 'interrupted';
   day: Day | null; since: number; background: boolean; saved: Saved[]; problem: string | null;
+  weak: number | null; // m, solange das GPS für die Aufzeichnung zu ungenau ist
+  test: boolean; // Testfahrt: nichts davon wird gespeichert oder geteilt
 };
 
 // Mit Vorsilbe, weil unter arctos3003.github.io auch andere Apps denselben Speicher benutzen.
 const LIVE = 'alpnivo:lauf', LIST = 'alpnivo:tage', DAY = 'alpnivo:tag:';
 const CHUNK = 20; // Punkte pro Schreibvorgang. Bei einem Absturz fehlt höchstens eine Minute.
 const STEP = 3; // s zwischen zwei Punkten
+const SHARP = 40; // m, ungenauere Punkte würden Höhenmeter und Tempo verfälschen
+const FAST = 10; // so viel schneller als in echt läuft die Testfahrt
 
-let state: State = { status: 'loading', day: null, since: 0, background: false, saved: [], problem: null };
+let state: State = { status: 'loading', day: null, since: 0, background: false, saved: [], problem: null, weak: null, test: false };
 let points: Point[] = [], written = 0, chunks = 0;
-let watch: Location.LocationSubscription | null = null;
+let watch: (() => void) | null = null;
+let demo: ReturnType<typeof setInterval> | null = null, testDay: Day | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const subs = new Set<() => void>();
 const set = (next: Partial<State>) => { state = { ...state, ...next }; subs.forEach((f) => f()); };
@@ -46,7 +54,7 @@ const serial = <T,>(job: () => Promise<T>) => {
 const FULL = 'Der Speicher ist voll. Lösche alte Skitage, sonst geht dieser Tag verloren.';
 
 function flush() {
-  if (points.length === written) return Promise.resolve();
+  if (state.test || points.length === written) return Promise.resolve();
   const part = points.slice(written), n = chunks++;
   written = points.length;
   return serial(async () => {
@@ -55,11 +63,13 @@ function flush() {
   }).catch(() => set({ problem: FULL }));
 }
 
-function receive(list: Location.LocationObject[]) {
-  if (state.status !== 'recording') return;
+function receive(list: LocationObject[]) {
+  if (state.status !== 'recording' || state.test) return;
   for (const { coords: c, timestamp } of list) {
     const t = timestamp / 1000, last = points.at(-1);
-    if ((c.accuracy ?? 0) > 40 || (last && t - last.t < STEP - 0.5)) continue;
+    if ((c.accuracy ?? 0) > SHARP) { const weak = Math.round(c.accuracy! / 10) * 10; if ((!last || t - last.t > 60) && weak !== state.weak) set({ weak }); continue; }
+    if (state.weak !== null) set({ weak: null });
+    if (last && t - last.t < STEP - 0.5) continue;
     points.push({
       t, lng: c.longitude, lat: c.latitude,
       alt: c.altitude !== null && (c.altitudeAccuracy ?? 0) <= 40 ? c.altitude : null,
@@ -67,14 +77,16 @@ function receive(list: Location.LocationObject[]) {
     });
   }
   if (points.length - written >= CHUNK) flush();
+  digest();
+}
+function digest() {
   timer ??= setTimeout(() => { timer = null; if (state.status === 'recording') set({ day: analyse(points) }); }, 2000);
 }
 
 async function run(before: State['status']) {
-  set({ status: 'starting', problem: null });
+  set({ status: 'starting', problem: null, weak: null });
   try {
-    const p = await Location.requestForegroundPermissionsAsync();
-    if (!p.granted) {
+    if (!(await allow())) {
       set({ status: before, problem: 'Ohne Standortfreigabe geht es nicht. Erlaube sie in den Einstellungen für diese App oder Website.' });
       return;
     }
@@ -84,8 +96,8 @@ async function run(before: State['status']) {
       background.listen(receive);
       await background.start();
     } else {
-      watch = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: STEP * 1000, distanceInterval: 0 },
+      watch = await follow(
+        true,
         (l) => { if (state.problem !== FULL && state.problem) set({ problem: null }); receive([l]); },
         () => set({ problem: 'Gerade kein GPS-Signal.' }),
       );
@@ -97,7 +109,7 @@ async function run(before: State['status']) {
   }
 }
 async function halt() {
-  watch?.remove();
+  watch?.();
   watch = null;
   background.listen(null);
   await background.stop().catch(() => {});
@@ -110,6 +122,25 @@ export const start = async () => {
   set({ day: null, since: 0 });
   await run('idle');
 };
+/** Spielt im Lieblingsgebiet eine Fahrt nach, damit man alles auch daheim ausprobieren kann. */
+export async function startTest(prefer: string[]) {
+  if (state.status !== 'idle') return;
+  set({ status: 'starting', problem: null, weak: null });
+  const trip = await demoTrip(prefer).catch(() => null);
+  if (!trip) { set({ status: 'idle', problem: 'Die Testfahrt konnte nicht laden. Prüf deine Internetverbindung.' }); return; }
+  points = []; written = chunks = 0; testDay = null;
+  const since = Math.round(Date.now() / 1000), real = Date.now();
+  set({ status: 'recording', test: true, background: false, day: null, since });
+  const tick = () => {
+    const s = ((Date.now() - real) / 1000) * FAST, p = rideAt(trip, s);
+    if (p.lap >= 3) { if (demo) clearInterval(demo); demo = null; return; }
+    pretend([p.lng, p.lat], p.heading);
+    for (let x = (points.at(-1)?.t ?? since - STEP) - since + STEP; x <= s; x += STEP) { const { lng, lat, alt, speed } = rideAt(trip, x); points.push({ t: since + x, lng, lat, alt, speed }); }
+    digest();
+  };
+  tick();
+  demo = setInterval(tick, 250);
+}
 export const resume = () => (state.status === 'interrupted' ? run('interrupted') : undefined);
 export const dismiss = () => set({ problem: null });
 
@@ -140,6 +171,15 @@ export async function importGpx(text: string): Promise<Saved> {
 
 /** Beendet den Tag. Gibt den gespeicherten Tag zurück oder null, wenn nichts Brauchbares aufgezeichnet wurde. */
 export async function finish(): Promise<Saved | null> {
+  if (state.test) {
+    if (demo) clearInterval(demo);
+    demo = null;
+    pretend(null);
+    const day = points.length >= 10 ? analyse(points) : null, area = day && (await describe(day).then((d) => d.area).catch(() => null));
+    points = []; testDay = day;
+    set({ status: 'idle', test: false, day: null, since: 0 });
+    return day && { id: 'test', test: true, start: Math.round(day.points[0].t), end: day.points.at(-1)!.t, stats: day.stats, area };
+  }
   await halt();
   await flush();
   if (points.length < 10) { await clear(); set({ status: 'idle', day: null, since: 0 }); return null; }
@@ -155,6 +195,7 @@ const clear = () => serial(async () => {
 });
 
 export async function load(id: string): Promise<Day> {
+  if (id === 'test' && testDay) return testDay;
   let text = await AsyncStorage.getItem(DAY + id);
   const cloud = state.saved.find((s) => s.id === id)?.cloud;
   if (text === null && cloud) {

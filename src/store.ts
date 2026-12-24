@@ -9,5 +9,7 @@ export function createStore<S extends object>(initial: S) {
     get,
     set: (next: Partial<S>) => { state = { ...state, ...next }; subs.forEach((f) => f()); },
     use: () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, get, get),
+    /** Nur ein Teil des Stands: Die Ansicht zeichnet dann nicht bei jeder anderen Änderung neu. */
+    pick: <T>(part: (s: S) => T) => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => part(state), () => part(state)),
   };
 }

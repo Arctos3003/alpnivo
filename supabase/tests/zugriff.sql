@@ -60,6 +60,19 @@ begin
   begin perform private.new_code(); bad := bad + 1; log := log || E'\nFEHLER: interne Funktion erreichbar';
   exception when others then log := log || E'\nok: interne Funktion (' || sqlstate || ')'; end;
 
+  -- Lieblingsgebiete sind ganz privat, auch für Freunde
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  insert into public.prefs (user_id, favourites, start_area, hidden) values (a, '{a:way/1,a:way/2}', 'a:way/1', '{Landeck}');
+  insert into public.prefs (user_id, favourites, start_area, hidden) values (a, '{a:way/3}', null, '{}') on conflict (user_id) do update set favourites = excluded.favourites, start_area = excluded.start_area, hidden = excluded.hidden, updated_at = excluded.updated_at, user_id = excluded.user_id;
+  select count(*) into n from public.prefs where favourites = '{a:way/3}'; if n <> 1 then bad := bad + 1; end if; log := log || format(E'\nAnna speichert ihre Gebiete zweimal: %s (soll 1)', n);
+  begin update public.prefs set favourites = array(select 'a:way/' || g from generate_series(1, 400) g); bad := bad + 1; log := log || E'\nFEHLER: beliebig viele Favoriten';
+  exception when check_violation then log := log || E'\nok: zu viele Favoriten abgelehnt'; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
+  select count(*) into n from public.prefs; if n <> 0 then bad := bad + 1; end if; log := log || format(E'\nBen sieht Annas Gebiete: %s (soll 0)', n);
+  update public.prefs set hidden = '{}' where user_id = a; get diagnostics n = row_count; if n <> 0 then bad := bad + 1; end if; log := log || format(E'\nBen ändert Annas Gebiete: %s Zeilen (soll 0)', n);
+  begin insert into public.prefs (user_id) values (a); bad := bad + 1; log := log || E'\nFEHLER: Ben legt Gebiete für Anna an';
+  exception when others then log := log || E'\nok: Gebiete für andere anlegen (' || sqlstate || ')'; end;
+
   -- Cem ist fremd
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
   select (select count(*) from public.days) + (select count(*) from public.tracks) + (select count(*) from public.live) + (select count(*) from public.kudos) + (select count(*) from public.friendships) + (select count(*) from public.profiles where id <> c) into n;
@@ -86,13 +99,13 @@ begin
   -- Ohne Anmeldung
   execute 'set local role anon';
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
-  foreach t in array array['profiles', 'friend_codes', 'friendships', 'days', 'tracks', 'kudos', 'live'] loop
+  foreach t in array array['profiles', 'friend_codes', 'friendships', 'days', 'tracks', 'kudos', 'live', 'prefs'] loop
     begin execute format('select count(*) from public.%I', t) into n; bad := bad + 1; log := log || E'\nFEHLER: ohne Anmeldung lesbar: ' || t;
     exception when insufficient_privilege then null; end;
   end loop;
   begin perform public.add_friend('X'); bad := bad + 1; log := log || E'\nFEHLER: Funktion ohne Anmeldung'; exception when insufficient_privilege then null; end;
   execute 'reset role';
-  select (select count(*) from public.profiles where id = a) + (select count(*) from public.days where user_id = a) + (select count(*) from public.tracks where user_id = a) + (select count(*) from auth.users where id = a) into n;
+  select (select count(*) from public.profiles where id = a) + (select count(*) from public.days where user_id = a) + (select count(*) from public.tracks where user_id = a) + (select count(*) from public.prefs where user_id = a) + (select count(*) from auth.users where id = a) into n;
   if n <> 0 then bad := bad + 1; end if; log := log || format(E'\nReste nach Kontolöschung: %s (soll 0)', n);
   raise exception E'% Fehler%', bad, log;
 end $$;

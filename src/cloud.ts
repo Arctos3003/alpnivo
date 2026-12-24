@@ -140,7 +140,7 @@ export const dropInvite = () => store.set({ invite: null });
 let beat: ReturnType<typeof setInterval> | null = null;
 async function send() {
   const s = cloud().sharing;
-  if (!s) return;
+  if (!s || current().test) return; // eine Testfahrt darf nie als echter Standort hinausgehen
   if (Date.now() > s.until) { await stopSharing().catch(() => {}); return; }
   const rec = current(), last = rec.status === 'recording' ? rec.day?.points.at(-1) : null, here = where();
   const at: [number, number] | null = last && Date.now() / 1000 - last.t < 120 ? [last.lng, last.lat] : here && Date.now() - here.t < 300_000 ? here.at : null;

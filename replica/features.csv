@@ -14,7 +14,10 @@ Freund: aktuelle Piste oder Lift und Entfernung,freunde,should,yes,yes,
 Schneehöhe und Wetter je Skigebiet,schnee,must,yes,no,
 Lawinengefahr aus amtlichem Bericht,schnee,should,yes,no,
 Status offene Pisten und Lifte,schnee,should,yes,no,Datenquelle ungeklärt
-Favoriten,karte,should,yes,yes,
+Favoriten,karte,should,yes,yes,Leiste mit allen Favoriten beim Öffnen; mit Konto auf allen Geräten
+Startgebiet,karte,should,,yes,Karte öffnet beim gewählten Skigebiet
+Bundesländer und Bezirke ausblenden,karte,should,,yes,Favoriten bleiben sichtbar
+Testfahrt für daheim,tracking,should,,yes,wird nicht gespeichert und nicht geteilt
 Tag als 3D-Replay,tracking,should,yes,yes,
 Gemeinsame Spuren am selben Tag,freunde,should,yes,no,
 Offline-Karten,karte,should,yes,partial,Angesehene Gebiete bleiben gespeichert. Bei Slopie kostenpflichtig; hier gratis

@@ -5,7 +5,8 @@
 Private 3D-Ski-App für Österreich, für iOS, Android und Web. Ohne Abo. Ein Konto braucht nur, wer Freunde oder Sicherung will.
 
 Fertig: 3D-Karte mit gemaltem Gelände, fahrenden Liften, Bäumen und Häusern, Suche, eigener Standort, Hangneigung,
-Skitouren (in den Einstellungen einschaltbar), Skitage mit Namen der Lifte und Pisten, Höhenprofil und Abspielen,
+Skitouren (in den Einstellungen einschaltbar), Lieblings-Skigebiete mit Startgebiet, Bundesländer und Bezirke zum
+Ausblenden, Skitage mit Namen der Lifte und Pisten, Höhenprofil und Abspielen,
 Konto mit Sicherung, Freunde mit Rangliste, Kudos und befristetem Live-Standort.
 Als Nächstes: Test auf echten Handys, dann Schnee, Wetter und Lawinen. Plan in `replica/architecture.md`, Funktionsliste in `replica/features.csv`.
 
@@ -17,7 +18,8 @@ Als Nächstes: Test auf echten Handys, dann Schnee, Wetter und Lawinen. Plan in 
 `w` öffnet die Web-Version. Am Handy Expo Go installieren und den QR-Code scannen.
 
 - `npm test` prüft die Lift-Erkennung, `npm run typecheck` die Typen, `npm run build` baut die Web-Version nach `dist/`.
-- `npm run data` holt die Pistendaten neu (rund 1 GB Download, höchstens einmal am Tag).
+- `npm run data` holt die Pistendaten neu (rund 1 GB Download, höchstens einmal am Tag) und ordnet sie den Bezirken zu.
+  Die Bezirksgrenzen in `data/bezirke.json` stammen aus OpenStreetMap (ODbL).
 
 ## Online stellen
 
@@ -31,6 +33,9 @@ Bei gesperrtem iPhone: mit einer anderen App aufzeichnen, als GPX exportieren un
 
 Im Browser und in Expo Go muss der Bildschirm an bleiben, dafür gibt es den Taschenmodus. Am Handy braucht die
 Web-Version HTTPS, sonst gibt der Browser keinen Standort frei. Ohne Konto liegen Skitage nur auf dem Gerät.
+
+„Testfahrt starten“ unter „Skitag“ spielt eine Runde im Lieblingsgebiet nach, zehnmal so schnell. So lässt sich alles auch
+drinnen ausprobieren. Sie wird weder gespeichert noch geteilt.
 
 ## Konten (Supabase)
 

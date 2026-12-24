@@ -13,12 +13,12 @@ const calm = Platform.OS === 'web' && typeof window !== 'undefined' && window.ma
 export const nativeDriver = Platform.OS !== 'web';
 
 /** Druck gibt leicht nach, wie bei nativen Knöpfen. */
-export function Press({ onPress, style, children, label, disabled, selected, role = 'button', onLongPress }: {
-  onPress?: () => void; onLongPress?: () => void; style?: StyleProp<ViewStyle>; children: ReactNode; label?: string; disabled?: boolean; selected?: boolean; role?: 'button' | 'link' | 'tab';
+export function Press({ onPress, style, children, label, disabled, selected, checked, role = 'button', onLongPress }: {
+  onPress?: () => void; onLongPress?: () => void; style?: StyleProp<ViewStyle>; children: ReactNode; label?: string; disabled?: boolean; selected?: boolean; checked?: boolean | 'mixed'; role?: 'button' | 'link' | 'tab' | 'checkbox';
 }) {
   return (
     <Pressable
-      onPress={onPress} onLongPress={onLongPress} disabled={disabled} accessibilityRole={role} accessibilityLabel={label} accessibilityState={{ disabled, selected }}
+      onPress={onPress} onLongPress={onLongPress} disabled={disabled} accessibilityRole={role} accessibilityLabel={label} accessibilityState={{ disabled, selected, checked }} aria-checked={checked}
       style={({ pressed }) => [style, s.press, pressed && !calm && s.pressed, disabled && { opacity: 0.45 }]}
     >{children}</Pressable>
   );

@@ -23,8 +23,7 @@ export const font = {
 };
 export const gradient = (css: string) => (Platform.OS === 'web' ? { backgroundImage: css } : { experimental_backgroundImage: css }) as ViewStyle;
 export const hero = gradient('linear-gradient(155deg, #021733 0%, #06397F 58%, #0A7BE8 100%)');
-export const glass = (Platform.OS === 'web'
-  ? { backgroundColor: 'rgba(255,255,255,0.82)', backdropFilter: 'blur(20px) saturate(1.6)', WebkitBackdropFilter: 'blur(20px) saturate(1.6)' }
-  : { backgroundColor: 'rgba(255,255,255,0.96)' }) as ViewStyle;
+// Ohne Weichzeichner: Über der bewegten 3D-Karte müsste das Handy ihn bei jedem Bild neu rechnen, und das ruckelt.
+export const glass: ViewStyle = { backgroundColor: 'rgba(255,255,255,0.95)' };
 export const lift = { boxShadow: '0 1px 2px rgba(1,30,69,0.05), 0 10px 30px rgba(1,30,69,0.12)' } as ViewStyle;
 export const card = { backgroundColor: color.paper, borderRadius: 22, boxShadow: '0 1px 2px rgba(1,30,69,0.04), 0 6px 20px rgba(1,30,69,0.06)' } as ViewStyle;

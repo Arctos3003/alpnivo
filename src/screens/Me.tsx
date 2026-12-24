@@ -3,9 +3,10 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { deleteAccount, explain, renewCode, saveProfile, signOut, useCloud } from '../cloud';
 import { APP_URL } from '../config';
-import { built } from '../data';
-import { day as dayName, kmh, metres, num } from '../format';
+import { areas, built, skiDistricts } from '../data';
+import { count, day as dayName, kmh, metres, num } from '../format';
 import { Icon, type IconName } from '../Icon';
+import { forgetPlaces, openPlaces, syncPlaces, usePlaces } from '../places';
 import { change, useSettings } from '../settings';
 import { detach, forget, sync, unsynced, useSync } from '../sync';
 import { color, people, tour } from '../theme';
@@ -42,8 +43,8 @@ export function Me() {
   );
 }
 
-const Line = ({ icon, label, onPress, tint = color.ink }: { icon: IconName; label: string; onPress: () => void; tint?: string }) => (
-  <Press onPress={onPress} style={s.line}><Icon name={icon} size={21} color={tint} /><T kind="strong" c={tint} style={s.grow} lines={1}>{label}</T><Icon name="next" size={18} color={color.faint} /></Press>
+const Line = ({ icon, label, text, onPress, tint = color.ink }: { icon: IconName; label: string; text?: string; onPress: () => void; tint?: string }) => (
+  <Press onPress={onPress} style={s.line}><Icon name={icon} size={21} color={tint} /><View style={s.grow}><T kind="strong" c={tint} lines={1}>{label}</T>{text && <T kind="small" lines={1}>{text}</T>}</View><Icon name="next" size={18} color={color.faint} /></Press>
 );
 
 function Records() {
@@ -70,10 +71,13 @@ function Records() {
 }
 
 const SLOPES = [['#FAD632', '30–35°'], ['#F58220', '35–40°'], ['#DB2830', '40–45°'], ['#7E3AAC', 'über 45°']] as const;
-export function MapSettings({ bare }: { bare?: boolean }) {
-  const x = useSettings();
+export function MapSettings({ bare, onLeave }: { bare?: boolean; onLeave?: () => void }) {
+  const x = useSettings(), p = usePlaces(), first = p.start && areas.find((a) => a.id === p.start)?.name;
+  const go = (what: 'stars' | 'districts') => { onLeave?.(); openPlaces(what); };
   const body: ReactNode = (
     <>
+      <Line icon="star" label="Meine Skigebiete" text={`${p.stars.length ? count(p.stars.length, 'Favorit', 'Favoriten') : 'Noch keine gewählt'} · Start: ${first ?? (p.stars.length ? 'alle Favoriten' : 'ganz Österreich')}`} onPress={() => go('stars')} />
+      <Line icon="map" label="Bundesländer und Bezirke" text={p.off.length ? `${p.off.length} von ${skiDistricts.length} Bezirken ausgeblendet` : 'Alle eingeblendet'} onPress={() => go('districts')} />
       <Toggle icon="route" tint={tour} title="Skitouren anzeigen" text="Aufstiege und Touren abseits der Pisten" on={x.tours} onChange={(tours) => change({ tours })} />
       {x.tours && <Note>Skitouren sind nicht gesichert. Der Verlauf kann ungenau sein. Prüf vorher immer den Lawinenbericht auf lawinen.at.</Note>}
       <Toggle icon="mountain" title="Hangneigung einfärben" text="Zeigt, wo das Gelände steil ist" on={x.steep} onChange={(steep) => change({ steep })} />
@@ -123,9 +127,9 @@ function Account() {
   const [error, setError] = useState<string | null>(null);
   const run = (job: Promise<unknown>, done: string) => job.then(() => toast(done)).catch((e) => toast(explain(e)));
   const leave = async () => {
-    await sync();
+    await Promise.all([sync(), syncPlaces()]);
     const open = unsynced();
-    ask('Abmelden?', open ? `${open} Skitage sind noch nicht gesichert und bleiben auf diesem Gerät. Die gesicherten verschwinden hier und kommen beim Anmelden zurück.` : 'Deine Skitage sind im Konto gesichert und kommen beim nächsten Anmelden zurück.', 'Abmelden', () => { signOut().then(forget).catch((e) => toast(explain(e))); });
+    ask('Abmelden?', open ? `${open} Skitage sind noch nicht gesichert und bleiben auf diesem Gerät. Die gesicherten verschwinden hier und kommen beim Anmelden zurück.` : 'Deine Skitage sind im Konto gesichert und kommen beim nächsten Anmelden zurück.', 'Abmelden', () => { signOut().then(forget).then(forgetPlaces).catch((e) => toast(explain(e))); });
   };
   const wipe = async () => {
     setBusy(true); setError(null);

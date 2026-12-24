@@ -9,7 +9,8 @@ import { describe } from '../nearby';
 import { useSync } from '../sync';
 import { card, color, font, hero } from '../theme';
 import { gpx, type Day, type Stats } from '../track/analyse';
-import { finish, importGpx, remove, resume, start, useTrack, type Saved } from '../track/store';
+import { places } from '../places';
+import { finish, importGpx, remove, resume, start, startTest, useTrack, type Saved } from '../track/store';
 import { ask, Avatar, Button, Card, Dialog, Note, Press, Round, Segments, Stat, T, t, toast, Toggle } from '../ui';
 
 const none: Stats = { runs: 0, lifts: 0, dist: 0, down: 0, top: 0, skiing: 0, riding: 0, missing: 0 };
@@ -69,6 +70,13 @@ export function DayHome({ onOpen }: { onOpen: (d: Saved) => void }) {
           <T kind="small">Tippe am ersten Lift auf „Skitag starten“ und nach der letzten Abfahrt auf „Beenden“. AlpNivo erkennt Lifte und Pisten von selbst.</T>
         </Card>
       )}
+      {track.status === 'idle' && (
+        <Card>
+          <T kind="h3">Daheim ausprobieren</T>
+          <T kind="small">Drinnen ist GPS zu ungenau zum Aufzeichnen. Die Testfahrt spielt deshalb zehnmal so schnell eine Runde {places().stars.length ? 'in deinem Lieblingsgebiet' : 'in einem Skigebiet'} nach. Sie wird nicht gespeichert, und deine Freunde sehen sie nicht.</T>
+          <Button kind="plain" icon="play" label="Testfahrt starten" onPress={() => { setEmpty(false); const { start: first, stars } = places(); startTest(first ? [first, ...stars] : stars); }} />
+        </Card>
+      )}
       {track.saved.map((d) => {
         const likes = d.cloud ? kudos.filter((k) => k.day_id === d.cloud).length : 0;
         return (
@@ -95,22 +103,23 @@ export function Recording({ onSaved, bottom }: { onSaved: (d: Saved) => void; bo
   const [share, setShare] = useState(false);
   useClock(true);
   const stats = track.day?.stats ?? none;
-  const stop = () => ask('Skitag beenden?', 'Der Tag wird gespeichert.', 'Beenden', async () => {
-    await stopSharing().catch(() => {});
+  const stop = () => ask(track.test ? 'Testfahrt beenden?' : 'Skitag beenden?', track.test ? 'Danach siehst du die Auswertung. Gespeichert wird nichts.' : 'Der Tag wird gespeichert.', 'Beenden', async () => {
+    if (!track.test) await stopSharing().catch(() => {});
     const saved = await finish();
     if (saved) onSaved(saved); else toast('Zu wenig GPS-Punkte, deshalb wurde nichts gespeichert.');
   });
   return (
     <ScrollView style={s.shrink} contentContainerStyle={[s.body, { paddingBottom: 16 + bottom }]}>
       <View style={s.row}>
-        <View style={s.live} /><T kind="strong" style={s.grow}>{track.day ? 'Skitag läuft' : 'Warte auf GPS …'}</T><T kind="strong" c={color.soft}>{duration(Date.now() / 1000 - track.since)}</T>
+        <View style={s.live} /><T kind="strong" style={s.grow}>{track.test ? 'Testfahrt läuft' : track.day ? 'Skitag läuft' : 'Warte auf GPS …'}</T><T kind="strong" c={color.soft}>{duration((track.test ? track.day?.points.at(-1)?.t ?? track.since : Date.now() / 1000) - track.since)}</T>
       </View>
       {track.problem && <Note>{track.problem}</Note>}
+      {track.weak !== null && <Note>Dein Standort ist gerade nur auf etwa {track.weak} m genau. Drinnen ist das normal. Aufgezeichnet wird, sobald du draußen GPS hast.</Note>}
       <View><Text style={t.big} numberOfLines={1}>{num(stats.down)} m</Text><T kind="small">Höhenmeter bergab</T></View>
       <View style={s.stats}>
         <Stat value={num(stats.runs)} label={stats.runs === 1 ? 'Abfahrt' : 'Abfahrten'} /><Stat value={metres(stats.dist)} label="Strecke" /><Stat value={kmh(stats.top)} label="Höchsttempo" />
       </View>
-      {status === 'in' && friends.length > 0 && (
+      {status === 'in' && friends.length > 0 && !track.test && (
         <Press style={[s.shareRow, !!sharing && { backgroundColor: '#E2F4EC' }]} onPress={() => (sharing ? stopSharing().then(() => toast('Dein Standort ist wieder privat.')).catch((e) => toast(explain(e))) : setShare(true))}>
           <Icon name="locate" size={20} color={sharing ? color.good : color.brand} />
           <T kind="strong" style={s.grow} c={sharing ? color.good : color.ink}>{sharing ? `Standort geteilt bis ${clock(sharing.until / 1000)}` : 'Standort mit Freunden teilen'}</T>
@@ -121,7 +130,7 @@ export function Recording({ onSaved, bottom }: { onSaved: (d: Saved) => void; bo
         {!track.background && <Button icon="moon" label="Taschenmodus" style={[s.grow, s.tight, { flex: 1.35 }]} onPress={() => setPocket(true)} />}
         <Button kind="plain" icon="stop" label="Beenden" style={[s.grow, s.tight]} onPress={stop} />
       </View>
-      {!track.background && <T kind="small">Lass die App offen und sperre das Handy nicht. In der Jackentasche hilft der Taschenmodus.</T>}
+      {!track.background && !track.test && <T kind="small">Lass die App offen und sperre das Handy nicht. In der Jackentasche hilft der Taschenmodus.</T>}
       <Pocket open={pocket} stats={stats} onClose={() => setPocket(false)} />
       <ShareDialog open={share} onClose={() => setShare(false)} />
     </ScrollView>
@@ -197,7 +206,7 @@ export function DayDetail({ entry, day, failed, picked, onPick, onBack, onReplay
     <ScrollView style={s.shrink} contentContainerStyle={[s.body, { paddingBottom: 18 + bottom }]}>
       <View style={[s.row, { marginLeft: -10 }]}>
         <Round icon="back" label="Alle Tage" onPress={onBack} />
-        <View style={s.grow}><T kind="h2" lines={1} accessibilityRole="header">{entry.area ?? 'Skitag'}</T><T kind="small" lines={1}>{dayName(entry.start)}, {clock(entry.start)} bis {clock(entry.end)}</T></View>
+        <View style={s.grow}><T kind="h2" lines={1} accessibilityRole="header">{entry.area ?? 'Skitag'}</T><T kind="small" lines={entry.test ? 2 : 1}>{entry.test ? 'Testfahrt, wird nicht gespeichert' : `${dayName(entry.start)}, ${clock(entry.start)} bis ${clock(entry.end)}`}</T></View>
         {day && day.points.length > 5 && <Button icon={playing ? 'stop' : 'play'} label={playing ? 'Stopp' : 'Abspielen'} onPress={onReplay} style={s.small} />}
       </View>
       {day && <Profile day={day} picked={picked} />}
@@ -223,10 +232,10 @@ export function DayDetail({ entry, day, failed, picked, onPick, onBack, onReplay
           );
         })}
       </View>
-      <View style={s.buttons}>
+      {!entry.test && <View style={s.buttons}>
         {Platform.OS === 'web' && day && <Button kind="plain" icon="down" label="GPX sichern" style={s.grow} onPress={save} />}
         <Button kind="plain" icon="trash" label="Löschen" style={s.grow} onPress={() => ask('Skitag löschen?', 'Das lässt sich nicht rückgängig machen.', 'Löschen', () => { remove(entry.id).then(onBack); })} />
-      </View>
+      </View>}
     </ScrollView>
   );
 }

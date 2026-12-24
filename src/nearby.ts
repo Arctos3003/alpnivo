@@ -1,6 +1,8 @@
 // Findet zu einem Standort die nächste Piste oder den nächsten Lift. Damit bekommen Abfahrten Namen.
-import { areaOf, find, title } from './data';
+import { areaOf, areas, find, title, waysOf } from './data';
 import type { Day, Segment } from './track/analyse';
+import { plan, type Ride, type Trip, type Way } from './track/demo';
+import type { Area } from './types';
 
 type Line = { id: string; kind: 'r' | 'l'; a: number[]; b: number[] };
 const CELL = 0.01;
@@ -36,6 +38,22 @@ function closest(g: Map<string, Line[]>, lng: number, lat: number, kind: 'r' | '
   return best;
 }
 const label = (id: string) => { const i = find(id); return !i || title(i) === 'Piste ohne Namen' ? null : title(i); };
+
+/** Eine Runde für die Testfahrt: zuerst in den Lieblingsgebieten, sonst im größten Gebiet, in dem sich eine findet */
+export async function demoTrip(prefer: string[]): Promise<Trip | null> {
+  const lines = new Map<string, [number, number][][]>();
+  for (const f of ((await import('../data/geo.json')).default as any).features) {
+    const g = f.geometry, paths = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    lines.set(f.properties.id, [...(lines.get(f.properties.id) ?? []), ...paths]);
+  }
+  const chosen = prefer.map((id) => areas.find((a) => a.id === id)).filter((a): a is Area => !!a);
+  for (const a of [...chosen, ...areas.slice(0, 20)]) {
+    const w = waysOf(a), rides: Ride[] = w.lifts.flatMap((l) => (l.lo === null || l.hi === null ? [] : (lines.get(l.id) ?? []).map((path) => ({ path, lo: l.lo!, hi: l.hi!, name: l.name }))));
+    const trip = plan(rides, w.runs.flatMap((r): Way[] => (lines.get(r.id) ?? []).map((path) => ({ path }))));
+    if (trip) return trip;
+  }
+  return null;
+}
 
 /** „Piste 21 Streif“, wenn jemand höchstens 45 m daneben steht */
 export async function placeAt(lng: number, lat: number) {

@@ -37,7 +37,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "data": "node --max-old-space-size=4096 scripts/import-openskidata.mjs",
+    "data": "node --max-old-space-size=4096 scripts/import-openskidata.mjs && node scripts/regionen.mjs",
     "typecheck": "tsc --noEmit",
     "build": "expo export --platform web && node scripts/pwa.mjs",
     "test": "node --test test/*.test.ts"

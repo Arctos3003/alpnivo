@@ -1,23 +1,32 @@
 // Suche, Trefferliste und Details zu Skigebiet, Piste, Lift oder Skitour
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Linking, ScrollView, StyleSheet, View } from 'react-native';
-import { areaOf, built, km, lifts, runs, title } from '../data';
+import { areaOf, built, districtsOf, km, title, waysOf } from '../data';
 import { count, metres, num } from '../format';
 import { Icon } from '../Icon';
+import { setStart, showDistricts, toggleStar, usePlaces } from '../places';
 import { color, font, grade, tour } from '../theme';
 import type { Area, Item } from '../types';
-import { Avatar, Button, Note, Press, Round, Segments, T } from '../ui';
+import { Avatar, Button, Note, Press, Round, Segments, T, toast } from '../ui';
 
 // Die Nummer steht schon im farbigen Schild daneben.
 const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);
 
-export function Results({ items, stars, onPick, query, bottom }: { items: Item[]; stars: string[]; onPick: (i: Item) => void; query: string; bottom: number }) {
+export function Results({ items, hidden, stars, onPick, query, bottom, top }: { items: Item[]; hidden: Item[]; stars: string[]; onPick: (i: Item) => void; query: string; bottom: number; top?: ReactNode }) {
+  const where = [...new Set(hidden.flatMap(districtsOf))];
   return (
     <FlatList
       style={s.list} data={items} keyExtractor={(i) => i.value.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: 8 }}
-      ListHeaderComponent={query.trim() ? undefined : <T kind="label" style={s.listHead}>{stars.length ? 'Favoriten und alle Skigebiete' : 'Alle Skigebiete in Österreich'}</T>}
-      ListEmptyComponent={<T style={s.pad}>Nichts gefunden. Probier den Namen des Skigebiets, zum Beispiel „Ischgl“.</T>}
-      ListFooterComponent={<T kind="small" style={s.pad}>Pistendaten vom {built.split('-').reverse().join('.')}. Ob Pisten und Lifte gerade offen sind, zeigt AlpNivo nicht an.</T>}
+      ListHeaderComponent={query.trim() ? undefined : <>{top}<T kind="label" style={s.listHead}>{hidden.length ? `Eingeblendete Skigebiete (${items.length} von ${items.length + hidden.length})` : 'Alle Skigebiete in Österreich'}</T></>}
+      ListEmptyComponent={hidden.length ? undefined : <T style={s.pad}>Nichts gefunden. Probier den Namen des Skigebiets, zum Beispiel „Ischgl“.</T>}
+      ListFooterComponent={<>
+        {query.trim() !== '' && hidden.length > 0 && (
+          <Press style={s.reveal} onPress={() => showDistricts(where, true)}>
+            <Icon name="layers" size={20} color={color.brand} />
+            <View style={s.grow}><T kind="strong" c={color.brand}>{count(hidden.length, 'Treffer', 'Treffer')} in ausgeblendeten Bezirken</T><T kind="small" lines={2}>{where.slice(0, 4).join(', ')}{where.length > 4 ? ` und ${where.length - 4} weitere` : ''} einblenden</T></View>
+          </Press>
+        )}
+        <T kind="small" style={s.pad}>Pistendaten vom {built.split('-').reverse().join('.')}. Ob Pisten und Lifte gerade offen sind, zeigt AlpNivo nicht an.</T></>}
       renderItem={({ item }) => <Row item={item} starred={stars.includes(item.value.id)} onPress={() => onPick(item)} />}
     />
   );
@@ -54,10 +63,10 @@ function Badge({ item }: { item: Item }) {
   );
 }
 
-export function Detail({ item, starred, onStar, onClose, onPick, bottom }: {
-  item: Item; starred: boolean; onStar: (id: string) => void; onClose: () => void; onPick: (i: Item) => void; bottom: number;
+export function Detail({ item, onClose, onPick, bottom }: {
+  item: Item; onClose: () => void; onPick: (i: Item) => void; bottom: number;
 }) {
-  const area = areaOf(item), v = item.value;
+  const area = areaOf(item), v = item.value, { stars, start } = usePlaces(), starred = stars.includes(v.id), home = start === v.id;
   const facts: [string, string][] = [];
   if (item.kind === 'area') facts.push(['Pisten', `${num(km(item.value), 1)} km`], ['Lifte', String(item.value.lifts)]);
   else {
@@ -82,7 +91,7 @@ export function Detail({ item, starred, onStar, onClose, onPick, bottom }: {
           <T kind="h2" accessibilityRole="header">{label(item)}</T>
           <T kind="small">{sub}</T>
         </View>
-        {item.kind === 'area' && <Round icon="star" fill={starred} label={starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onPress={() => onStar(v.id)} />}
+        {item.kind === 'area' && <Round icon="star" fill={starred} label={starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten'} onPress={() => toggleStar(v.id)} />}
         <Round icon="close" label="Schließen" onPress={onClose} />
       </View>
       {area && (
@@ -100,6 +109,10 @@ export function Detail({ item, starred, onStar, onClose, onPick, bottom }: {
           <Button kind="plain" icon="share" label="Lawinenbericht öffnen" onPress={() => Linking.openURL('https://www.lawinen.at')} />
         </>
       )}
+      {item.kind === 'area' && (
+        <Button kind="plain" icon={home ? 'check' : 'home'} label={home ? 'Karte startet hier' : 'Beim Öffnen hier starten'} style={home && { backgroundColor: color.ice }}
+          onPress={() => { setStart(home ? null : v.id); toast(home ? 'Die Karte startet wieder mit allen Favoriten.' : `Die Karte startet jetzt bei ${item.value.name}.`); }} />
+      )}
       {item.kind === 'area' && <Inside area={item.value} onPick={onPick} />}
       {item.kind === 'area' && item.value.web && <Button kind="plain" label="Website des Skigebiets" onPress={() => Linking.openURL((item.value as Area).web!)} />}
     </ScrollView>
@@ -110,9 +123,10 @@ const byNumber = (a: { ref: string | null; name: string | null }, b: { ref: stri
 function Inside({ area, onPick }: { area: Area; onPick: (i: Item) => void }) {
   const [tab, setTab] = useState<'run' | 'lift'>('run');
   const [all, setAll] = useState(false);
+  const ways = useMemo(() => waysOf(area), [area]);
   const items = useMemo<Item[]>(() => (tab === 'run'
-    ? runs.filter((r) => r.area === area.id && (r.name || r.ref)).sort(byNumber).map((value) => ({ kind: 'run', value }))
-    : lifts.filter((l) => l.area === area.id && (l.name || l.ref)).sort(byNumber).map((value) => ({ kind: 'lift', value }))), [area.id, tab]);
+    ? ways.runs.filter((r) => r.name || r.ref).sort(byNumber).map((value) => ({ kind: 'run', value }))
+    : ways.lifts.filter((l) => l.name || l.ref).sort(byNumber).map((value) => ({ kind: 'lift', value }))), [ways, tab]);
   return (
     <View style={{ gap: 6 }}>
       <Segments value={tab} onChange={(k) => { setTab(k); setAll(false); }} options={[{ key: 'run', label: 'Pisten' }, { key: 'lift', label: 'Lifte' }]} />
@@ -123,9 +137,10 @@ function Inside({ area, onPick }: { area: Area; onPick: (i: Item) => void }) {
   );
 }
 
-function Mix({ area }: { area: Area }) {
+export function Mix({ area, slim }: { area: Area; slim?: boolean }) {
   const parts = (['blau', 'rot', 'schwarz', 'route'] as const).filter((k) => area.km[k] > 0);
   if (!parts.length) return null;
+  if (slim) return <View style={[s.mix, { height: 6 }]}>{parts.map((k) => <View key={k} style={{ flex: area.km[k], backgroundColor: grade[k].color }} />)}</View>;
   return (
     <View style={{ gap: 8 }}>
       <View style={s.mix}>{parts.map((k) => <View key={k} style={{ flex: area.km[k], backgroundColor: grade[k].color }} />)}</View>
@@ -156,6 +171,7 @@ const s = StyleSheet.create({
   list: { flexShrink: 1, flexGrow: 0 },
   listHead: { paddingHorizontal: 10, paddingTop: 14, paddingBottom: 6 },
   pad: { padding: 12 },
+  reveal: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: color.ice, marginTop: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 8, minHeight: 60, borderRadius: 16 },
   badge: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   body: { padding: 18, paddingTop: 14, gap: 14 },
