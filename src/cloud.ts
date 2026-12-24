@@ -89,6 +89,8 @@ export const renewCode = async () => { store.set({ code: check(await db.rpc('ren
 export const seasonStart = (now = new Date()) => new Date(now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1, 8, 1);
 let running: Promise<void> | null = null;
 export const refresh = () => (running ??= load().catch(() => store.set({ offline: true })).finally(() => { running = null; }));
+/** Nach einer eigenen Änderung: Eine Abfrage, die schon läuft, kennt sie vielleicht noch nicht. Deshalb danach frisch laden. */
+const renew = async () => { await running; await refresh(); };
 async function load() {
   const id = cloud().id;
   if (!id) return;
@@ -121,11 +123,11 @@ const ANSWER: Record<string, string> = {
 export async function addFriend(code: string) {
   const answer = check(await db.rpc('add_friend', { friend_code: code })) as string;
   store.set({ invite: null });
-  await refresh();
+  await renew();
   return { ok: ['sent', 'friends', 'already', 'waiting'].includes(answer), text: ANSWER[answer] ?? explain(null) };
 }
-export const acceptFriend = async (id: string) => { check(await db.rpc('accept_friend', { other: id })); await refresh(); };
-export const removeFriend = async (id: string) => { check(await db.rpc('remove_friend', { other: id })); await refresh(); };
+export const acceptFriend = async (id: string) => { check(await db.rpc('accept_friend', { other: id })); await renew(); };
+export const removeFriend = async (id: string) => { check(await db.rpc('remove_friend', { other: id })); await renew(); };
 export async function toggleKudos(day: string) {
   const id = cloud().id!, had = cloud().kudos.some((k) => k.day_id === day && k.user_id === id), before = cloud().kudos;
   store.set({ kudos: had ? before.filter((k) => !(k.day_id === day && k.user_id === id)) : [...before, { day_id: day, user_id: id }] });
