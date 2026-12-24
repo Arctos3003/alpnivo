@@ -1,24 +1,22 @@
 {
   "expo": {
-    "name": "Ski Österreich",
-    "slug": "ski-app",
+    "name": "Snowly",
+    "slug": "snowly",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "at.skiapp.privat"
+      "bundleIdentifier": "at.snowly.privat"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#0070F2",
+        "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "at.skiapp.privat"
+      "package": "at.snowly.privat"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -33,9 +31,6 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ]
-    ],
-    "experiments": {
-      "baseUrl": "/ski-app"
-    }
+    ]
   }
 }

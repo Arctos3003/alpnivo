@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { areaOf, areas, built, find, km, search, title } from './data';
 import { metres, num } from './format';
@@ -12,7 +12,7 @@ import { load, useTrack, type Saved } from './track/store';
 import { DayDetail, DayList, Recorder } from './TrackPanel';
 import type { Area, Box, Item, Track } from './types';
 
-const STARS = 'ski:favoriten';
+const STARS = 'snowly:favoriten';
 
 // Die Nummer steht schon im farbigen Schild daneben.
 const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);
@@ -132,7 +132,14 @@ function Home() {
       </View>
 
       <View style={[s.panel, wide ? s.side : s.top, !wide && { top: inset.top + 10 }, !wide && listing && { bottom: inset.bottom + 10 }]} pointerEvents="box-none">
+        {wide && (
+          <View style={s.brand}>
+            <Image source={require('../assets/mark.png')} style={s.mark} accessible={false} />
+            <Image source={require('../assets/wordmark.png')} style={s.wordmark} resizeMode="contain" accessibilityLabel="Snowly" />
+          </View>
+        )}
         <View style={s.bar}>
+          {!wide && !listing && <Image source={require('../assets/mark.png')} style={[s.mark, s.markInBar]} accessibilityLabel="Snowly" />}
           <TextInput
             style={s.input} value={query} placeholder="Skigebiet, Piste oder Lift suchen" placeholderTextColor={color.soft}
             onChangeText={(t) => { setQuery(t); showSearch(); }} onFocus={showSearch}
@@ -287,6 +294,10 @@ const s = StyleSheet.create({
   badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.paper, borderTopLeftRadius: 14, borderTopRightRadius: 14, ...shadow },
   flat,
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, backgroundColor: color.paper, borderRadius: 10, ...shadow },
+  mark: { width: 34, height: 34, borderRadius: 8 },
+  markInBar: { marginLeft: 8, marginRight: -6 },
+  wordmark: { width: 92, height: 26 },
   dock: { marginTop: 'auto', paddingTop: 8 },
   bottom: { position: 'absolute', left: 10, right: 10 },
   dayHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },

@@ -1,6 +1,6 @@
 // Macht die Web-App ohne Netz startbar. __FILES__ und __VERSION__ setzt scripts/pwa.mjs beim Bauen ein.
-const BASE = '/ski-app/', APP = 'ski-app-__VERSION__', TILES = 'ski-tiles';
-const FILES = __FILES__;
+const BASE = new URL('./', location).pathname, APP = 'snowly-__VERSION__', TILES = 'snowly:tiles';
+const FILES = __FILES__.map((f) => BASE + f);
 const MAX_TILES = 2500;
 
 // Holt nur, was fehlt. Läuft auch nach dem Start, weil andere Apps unter derselben Adresse den Cache leeren können.
@@ -10,7 +10,7 @@ async function fill() {
 }
 self.addEventListener('install', (e) => e.waitUntil(fill().then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ski-app-') && k !== APP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('snowly-') && k !== APP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 
 let count = 0;
 async function tile(request) {

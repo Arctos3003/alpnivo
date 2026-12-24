@@ -118,7 +118,7 @@ export default function SkiMap({ target, wide, track, covered, onPick }: Props) 
         .maplibregl-ctrl-attrib { max-width: min(620px, calc(100vw - ${wide ? 410 : 24}px)); }
       `}</style>
       <div ref={box} style={{ position: 'absolute', inset: 0 }} data-ready={ready} />
-      {error && <p role="alert" style={{ position: 'absolute', inset: '45% 24px auto', textAlign: 'center', font: '16px system-ui', color: '#14243A' }}>{error}</p>}
+      {error && <p role="alert" style={{ position: 'absolute', inset: '45% 24px auto', textAlign: 'center', font: '16px system-ui', color: '#011E45' }}>{error}</p>}
     </div>
   );
 }

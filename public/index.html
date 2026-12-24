@@ -6,9 +6,9 @@
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#EEF3F8" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Ski" />
-    <link rel="manifest" href="/ski-app/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/ski-app/icon-180.png" />
+    <meta name="apple-mobile-web-app-title" content="Snowly" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
     <title>%WEB_TITLE%</title>
     <style id="expo-reset">
       html, body { height: 100%; }
@@ -20,7 +20,7 @@
     <noscript>Diese App braucht JavaScript.</noscript>
     <div id="root"></div>
     <script>
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/ski-app/sw.js', { scope: '/ski-app/' }).catch(function () {});
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
     </script>
   </body>
 </html>

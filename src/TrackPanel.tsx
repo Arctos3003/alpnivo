@@ -13,7 +13,7 @@ const ask = (title: string, text: string, action: string, yes: () => void) =>
 export function Button({ label, onPress, kind = 'plain' }: { label: string; onPress: () => void; kind?: 'main' | 'plain' | 'stop' }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.button, s[kind], pressed && { opacity: 0.75 }]}>
-      <Text style={[s.buttonText, kind === 'stop' && { color: '#fff' }]}>{label}</Text>
+      <Text style={[s.buttonText, kind !== 'plain' && { color: '#fff' }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -176,7 +176,7 @@ const s = StyleSheet.create({
   recorder: { backgroundColor: color.paper, borderRadius: 10, padding: 10, gap: 8, boxShadow: '0 2px 14px rgba(20, 36, 58, 0.18)' },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 2 },
   button: { flex: 1, minHeight: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  main: { backgroundColor: color.mark }, plain: { backgroundColor: color.snow }, stop: { backgroundColor: color.ink },
+  main: { backgroundColor: color.brand }, plain: { backgroundColor: color.snow }, stop: { backgroundColor: color.ink },
   buttonText: { fontSize: 16, fontWeight: '600', color: color.ink },
   facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, paddingHorizontal: 6 },
   fact: { width: '50%' },

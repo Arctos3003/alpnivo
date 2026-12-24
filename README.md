@@ -1,7 +1,9 @@
-# ski-app
+# Snowly
+
+<img src="assets/logo.png" width="220" alt="Snowly">
 
 Private 3D-Skikarte für Österreich, für iOS, Android und Web. Ohne Abo, ohne Konto.
-„Ski Österreich“ ist nur ein Arbeitstitel.
+
 
 Fertig: 3D-Karte mit Pisten und Liften, Suche, Details zu Gebiet, Piste und Lift, Favoriten,
 Skitage aufzeichnen mit Lift-Erkennung und Taschenmodus.
@@ -20,7 +22,7 @@ Als Nächstes: auf echten Handys testen, dann Konto und Sync. Plan in `replica/a
 ## Online stellen
 
 GitHub Pages, sobald das Repo öffentlich ist und unter Settings → Pages als Quelle „GitHub Actions“ steht.
-Danach veröffentlicht jeder Push auf `main` automatisch: https://arctos3003.github.io/ski-app/
+Danach veröffentlicht jeder Push auf `main` automatisch: `https://arctos3003.github.io/<Name des Repos>/`
 Am iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Danach startet die App auch ohne Netz.
 
 ## Aufzeichnung
