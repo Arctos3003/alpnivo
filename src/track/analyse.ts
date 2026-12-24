@@ -127,7 +127,7 @@ export function unpack(s: string): Point[] {
 export function gpx(points: Point[], name: string) {
   const rows = points.map((p) =>
     `<trkpt lat="${p.lat.toFixed(5)}" lon="${p.lng.toFixed(5)}">${p.alt === null ? '' : `<ele>${Math.round(p.alt)}</ele>`}<time>${new Date(p.t * 1000).toISOString()}</time></trkpt>`);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Snowly" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><trkseg>\n${rows.join('\n')}\n</trkseg></trk></gpx>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="AlpNivo" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><trkseg>\n${rows.join('\n')}\n</trkseg></trk></gpx>\n`;
 }
 
 /** Liest GPX aus anderen Apps. Punkte ohne Uhrzeit sind für Tempo und Dauer unbrauchbar und fallen weg. */

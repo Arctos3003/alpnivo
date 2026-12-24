@@ -1,5 +1,5 @@
 {
-  "name": "Snowly", "short_name": "Snowly", "lang": "de", "start_url": "./", "scope": "./",
+  "name": "AlpNivo", "short_name": "AlpNivo", "lang": "de", "start_url": "./", "scope": "./",
   "display": "standalone", "background_color": "#EEF3F8", "theme_color": "#EEF3F8",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Snowly",
-    "slug": "snowly",
+    "name": "AlpNivo",
+    "slug": "alpnivo",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "at.snowly.privat"
+      "bundleIdentifier": "at.alpnivo.privat"
     },
     "android": {
       "adaptiveIcon": {
@@ -16,7 +16,7 @@
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "at.snowly.privat"
+      "package": "at.alpnivo.privat"
     },
     "web": {
       "favicon": "./assets/favicon.png"

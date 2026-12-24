@@ -1,5 +1,5 @@
 // Macht die Web-App ohne Netz startbar. __FILES__ und __VERSION__ setzt scripts/pwa.mjs beim Bauen ein.
-const BASE = new URL('./', location).pathname, APP = 'snowly-__VERSION__', TILES = 'snowly:tiles';
+const BASE = new URL('./', location).pathname, APP = 'alpnivo-__VERSION__', TILES = 'alpnivo:tiles';
 const FILES = __FILES__.map((f) => BASE + f);
 const MAX_TILES = 2500;
 
@@ -10,7 +10,7 @@ async function fill() {
 }
 self.addEventListener('install', (e) => e.waitUntil(fill().then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('snowly-') && k !== APP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('alpnivo-') && k !== APP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 
 let count = 0;
 async function tile(request) {

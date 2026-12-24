@@ -8,5 +8,5 @@ const files = readdirSync('dist', { recursive: true, withFileTypes: true })
 const hash = createHash('sha256');
 for (const f of files) hash.update(f).update(readFileSync(`dist/${f}`));
 const list = files.map((f) => (f === 'index.html' ? '' : f));
-writeFileSync('dist/sw.js', readFileSync('scripts/sw.js', 'utf8').replace('__FILES__.map', `${JSON.stringify(list)}.map`).replace(/snowly-__VERSION__/, `snowly-${hash.digest('hex').slice(0, 12)}`));
+writeFileSync('dist/sw.js', readFileSync('scripts/sw.js', 'utf8').replace('__FILES__.map', `${JSON.stringify(list)}.map`).replace(/alpnivo-__VERSION__/, `alpnivo-${hash.digest('hex').slice(0, 12)}`));
 writeFileSync('dist/.nojekyll', ''); // sonst lässt GitHub Pages den Ordner _expo weg

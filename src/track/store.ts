@@ -14,7 +14,7 @@ type State = {
 };
 
 // Mit Vorsilbe, weil unter arctos3003.github.io auch andere Apps denselben Speicher benutzen.
-const LIVE = 'snowly:lauf', LIST = 'snowly:tage', DAY = 'snowly:tag:';
+const LIVE = 'alpnivo:lauf', LIST = 'alpnivo:tage', DAY = 'alpnivo:tag:';
 const CHUNK = 20; // Punkte pro Schreibvorgang. Bei einem Absturz fehlt höchstens eine Minute.
 const STEP = 3; // s zwischen zwei Punkten
 

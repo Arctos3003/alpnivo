@@ -1,6 +1,6 @@
-# Snowly
+# AlpNivo
 
-<img src="assets/logo.png" width="220" alt="Snowly">
+<img src="assets/logo.png" width="220" alt="AlpNivo">
 
 Private 3D-Skikarte für Österreich, für iOS, Android und Web. Ohne Abo, ohne Konto.
 

@@ -12,7 +12,7 @@ import { load, useTrack, type Saved } from './track/store';
 import { DayDetail, DayList, Recorder } from './TrackPanel';
 import type { Area, Box, Item, Track } from './types';
 
-const STARS = 'snowly:favoriten';
+const STARS = 'alpnivo:favoriten';
 
 // Die Nummer steht schon im farbigen Schild daneben.
 const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);
@@ -135,11 +135,11 @@ function Home() {
         {wide && (
           <View style={s.brand}>
             <Image source={require('../assets/mark.png')} style={s.mark} accessible={false} />
-            <Image source={require('../assets/wordmark.png')} style={s.wordmark} resizeMode="contain" accessibilityLabel="Snowly" />
+            <Image source={require('../assets/wordmark.png')} style={s.wordmark} resizeMode="contain" accessibilityLabel="AlpNivo" />
           </View>
         )}
         <View style={s.bar}>
-          {!wide && !listing && <Image source={require('../assets/mark.png')} style={[s.mark, s.markInBar]} accessibilityLabel="Snowly" />}
+          {!wide && !listing && <Image source={require('../assets/mark.png')} style={[s.mark, s.markInBar]} accessibilityLabel="AlpNivo" />}
           <TextInput
             style={s.input} value={query} placeholder="Skigebiet, Piste oder Lift suchen" placeholderTextColor={color.soft}
             onChangeText={(t) => { setQuery(t); showSearch(); }} onFocus={showSearch}
@@ -297,7 +297,7 @@ const s = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, backgroundColor: color.paper, borderRadius: 10, ...shadow },
   mark: { width: 34, height: 34, borderRadius: 8 },
   markInBar: { marginLeft: 8, marginRight: -6 },
-  wordmark: { width: 92, height: 26 },
+  wordmark: { width: 100, height: 26 },
   dock: { marginTop: 'auto', paddingTop: 8 },
   bottom: { position: 'absolute', left: 10, right: 10 },
   dayHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
