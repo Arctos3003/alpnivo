@@ -5,3 +5,10 @@ __pycache__/
 .DS_Store
 # Referenz-Screenshots der Vorbild-App, nur lokal
 replica/screens/
+.expo/
+dist/
+.cache/
+expo-env.d.ts
+*.tsbuildinfo
+/ios
+/android

@@ -4,15 +4,20 @@
 
 - App: Expo (React Native) + TypeScript für iOS und Android, Web aus derselben Codebasis.
 - Aufzeichnung nur in den nativen Apps: Browser liefern bei gesperrtem Handy kein GPS.
-- Karte: MapLibre. 3D-Gelände auf iOS/Android früh als Prototyp prüfen.
-- Backend: eigenes Supabase-Projekt, getrennt von Gyvora, Region eu-central-1.
+- Karte: MapLibre GL JS 5 als Expo-DOM-Komponente, damit 3D auf iOS, Android und Web gleich läuft.
+  Version 5, weil 6 nur als ES-Modul mit separatem Worker kommt.
+- Backend: Supabase-Projekt `ski-app` (xxkfvdrauisahiyzhsay), Region eu-central-1, noch leer.
+
+## Kosten: 0 Euro
+
+Privat für wenige Personen, keine Abos, keine Bezahlfunktionen. Supabase bleibt im Free-Tarif:
+Datenbank und Speicher sind begrenzt (Tracks komprimieren), und das Projekt pausiert bei längerer Inaktivität.
 
 ## Welche Daten wo liegen
 
 | Daten | Ort | Warum |
 | --- | --- | --- |
-| Pisten, Lifte (Geometrie) | Kartenkacheln als statische Dateien | groß, für alle gleich |
-| Skigebiete, Pisten-/Liftnamen | Postgres + PostGIS | Suche, Zuordnung |
+| Pisten, Lifte, Skigebiete | in der App (`data/`) | rund 8 MB, offline durchsuchbar, spart Datenbank |
 | Laufende Aufzeichnung | SQLite auf dem Handy | funktioniert ohne Netz |
 | Fertiger Track (GPS-Punkte) | Supabase Storage, 1 komprimierte Datei pro Tag | Millionen Zeilen vermeiden |
 | Tagesstatistik, Abfahrten | Postgres | Abfragen, Vergleiche |
@@ -21,13 +26,13 @@
 
 ## Tabellen
 
-profiles, resorts, runs, lifts, ski_days, day_segments, friendships,
-location_shares, live_locations, resort_conditions, favorites
+profiles, ski_days, day_segments, friendships,
+location_shares, live_locations, resort_conditions
 
 ## Zugriff
 
 - Row Level Security auf jeder Tabelle.
-- Skigebiete und Bedingungen: öffentlich lesbar, nur der Server schreibt.
+- Bedingungen: öffentlich lesbar, nur der Server schreibt.
 - Skitage: nur Besitzer, außer ausdrücklich mit Freunden geteilt.
 - Live-Standort: nur ausgewählte Freunde und nur bis `expires_at`; danach löschen.
 - Der service_role-Key kommt nie in die App.
@@ -40,7 +45,8 @@ location_shares, live_locations, resort_conditions, favorites
 | Schneehöhe AT, 1 km, täglich | GeoSphere Austria SNOWGRID-CL | CC BY 4.0, Nennung | geklärt |
 | Wettervorhersage | GeoSphere Austria | je Datensatz | prüfen |
 | Lawinenbericht | amtliche Warndienste | | prüfen |
-| Höhenmodell | | | prüfen |
+| Höhenmodell | Tilezen Joerd (AWS) | Nennung | in Nutzung |
+| Hintergrundkarte | OpenFreeMap | Nennung | in Nutzung |
 | Offene Lifte/Pisten | Betreiber oder Datenanbieter, Vertrag | | OFFEN |
 
 SNOWGRID ist ein Modell für Naturschnee, keine Pistenschneehöhe.
@@ -53,7 +59,7 @@ Export möglich, Start und Ende eines Tracks beim Teilen verbergbar.
 
 ## Reihenfolge
 
-1. Karte Österreich mit Suche (ohne Konto)
+1. Karte Österreich mit Suche (ohne Konto): fertig
 2. Aufzeichnung auf echtem Gerät, Lift-Erkennung, Tagesstatistik
 3. Konto und Sync
 4. Schnee, Wetter, Lawinen
