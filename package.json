@@ -32,7 +32,7 @@
     "web": "expo start --web",
     "data": "node --max-old-space-size=4096 scripts/import-openskidata.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "expo export --platform web",
+    "build": "expo export --platform web && node scripts/pwa.mjs",
     "test": "node --test test/*.test.ts"
   },
   "private": true

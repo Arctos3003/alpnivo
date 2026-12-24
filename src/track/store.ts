@@ -4,7 +4,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { analyse, pack, unpack, type Day, type Point, type Stats } from './analyse';
+import { analyse, pack, parseGpx, unpack, type Day, type Point, type Stats } from './analyse';
 import * as background from './background';
 
 export type Saved = { id: string; start: number; end: number; stats: Stats };
@@ -13,7 +13,8 @@ type State = {
   day: Day | null; since: number; background: boolean; saved: Saved[]; problem: string | null;
 };
 
-const LIVE = 'lauf', LIST = 'tage';
+// Mit Vorsilbe, weil unter arctos3003.github.io auch andere Apps denselben Speicher benutzen.
+const LIVE = 'ski:lauf', LIST = 'ski:tage', DAY = 'ski:tag:';
 const CHUNK = 20; // Punkte pro Schreibvorgang. Bei einem Absturz fehlt höchstens eine Minute.
 const STEP = 3; // s zwischen zwei Punkten
 
@@ -103,25 +104,37 @@ export const start = async () => {
 export const resume = () => (state.status === 'interrupted' ? run('interrupted') : undefined);
 export const dismiss = () => set({ problem: null });
 
+async function store(raw: Point[]): Promise<Saved | null> {
+  const { stats, points: kept } = analyse(raw);
+  const entry: Saved = { id: String(Math.round(kept[0].t)), start: kept[0].t, end: kept.at(-1)!.t, stats };
+  const saved = [entry, ...state.saved.filter((s) => s.id !== entry.id)].sort((a, b) => b.start - a.start);
+  try {
+    await serial(async () => {
+      await AsyncStorage.setItem(DAY + entry.id, pack(kept));
+      await AsyncStorage.setItem(LIST, JSON.stringify(saved));
+    });
+  } catch { return null; }
+  set({ saved });
+  return entry;
+}
+/** Übernimmt einen Skitag aus einer GPX-Datei. Wirft eine lesbare Meldung, wenn das nicht geht. */
+export async function importGpx(text: string): Promise<Saved> {
+  const list = parseGpx(text);
+  if (list.length < 10) throw new Error('In dieser Datei ist keine Aufzeichnung mit Uhrzeiten. Exportiere sie in der anderen App als GPX.');
+  const entry = await store(list);
+  if (!entry) throw new Error(FULL);
+  return entry;
+}
+
 /** Beendet den Tag. Gibt den gespeicherten Tag zurück oder null, wenn nichts Brauchbares aufgezeichnet wurde. */
 export async function finish(): Promise<Saved | null> {
   await halt();
   await flush();
   if (points.length < 10) { await clear(); set({ status: 'idle', day: null, since: 0 }); return null; }
-  const { stats, points: kept } = analyse(points);
-  const entry: Saved = { id: String(Math.round(kept[0].t)), start: kept[0].t, end: kept.at(-1)!.t, stats };
-  const saved = [entry, ...state.saved.filter((s) => s.id !== entry.id)].sort((a, b) => b.start - a.start);
-  try {
-    await serial(async () => {
-      await AsyncStorage.setItem(`tag:${entry.id}`, pack(kept));
-      await AsyncStorage.setItem(LIST, JSON.stringify(saved));
-    });
-  } catch {
-    set({ status: 'interrupted', problem: FULL }); // die laufenden Stücke bleiben erhalten
-    return null;
-  }
+  const entry = await store(points);
+  if (!entry) { set({ status: 'interrupted', problem: FULL }); return null; } // die laufenden Stücke bleiben erhalten
   await clear();
-  set({ status: 'idle', day: null, since: 0, saved });
+  set({ status: 'idle', day: null, since: 0 });
   return entry;
 }
 const clear = () => serial(async () => {
@@ -129,12 +142,12 @@ const clear = () => serial(async () => {
   points = []; written = chunks = 0;
 });
 
-export const load = async (id: string) => analyse(unpack((await AsyncStorage.getItem(`tag:${id}`)) ?? ''));
+export const load = async (id: string) => analyse(unpack((await AsyncStorage.getItem(DAY + id)) ?? ''));
 export async function remove(id: string) {
   const saved = state.saved.filter((s) => s.id !== id);
   await serial(async () => {
     await AsyncStorage.setItem(LIST, JSON.stringify(saved));
-    await AsyncStorage.removeItem(`tag:${id}`);
+    await AsyncStorage.removeItem(DAY + id);
   });
   set({ saved });
 }

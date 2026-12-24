@@ -3,7 +3,7 @@ import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View }
 import { clock, date, duration, kmh, metres, num } from './format';
 import { color, grade } from './theme';
 import { gpx, type Day, type Segment, type Stats } from './track/analyse';
-import { finish, remove, resume, start, useTrack, type Saved } from './track/store';
+import { finish, importGpx, remove, resume, start, useTrack, type Saved } from './track/store';
 
 const ask = (title: string, text: string, action: string, yes: () => void) =>
   Platform.OS === 'web'
@@ -97,7 +97,24 @@ function Pocket({ open, stats, onClose }: { open: boolean; stats: Stats; onClose
 
 export function DayList({ onOpen }: { onOpen: (d: Saved) => void }) {
   const { saved } = useTrack();
-  if (!saved.length) return <Text style={s.pad}>Noch keine Skitage. Starte die Aufzeichnung am Lift und beende sie nach der letzten Abfahrt.</Text>;
+  const [error, setError] = useState<string | null>(null);
+  const pick = () => {
+    const input = document.createElement('input');
+    input.type = 'file'; // ohne Filter: iOS graut GPX-Dateien sonst aus
+    input.onchange = async () => {
+      setError(null);
+      try { if (input.files?.[0]) onOpen(await importGpx(await input.files[0].text())); }
+      catch (e) { setError((e as Error).message); }
+    };
+    input.click();
+  };
+  const importer = Platform.OS === 'web' && (
+    <View style={s.importer}>
+      {error && <Text style={s.problem} accessibilityRole="alert">{error}</Text>}
+      <View style={s.buttons}><Button label="GPX-Datei einlesen" onPress={pick} /></View>
+    </View>
+  );
+  if (!saved.length) return <View><Text style={s.pad}>Noch keine Skitage. Starte die Aufzeichnung am Lift und beende sie nach der letzten Abfahrt, oder lies eine Aufzeichnung aus einer anderen App ein.</Text>{importer}</View>;
   const total = saved.reduce((x, d) => x + d.stats.down, 0);
   return (
     <ScrollView>
@@ -108,6 +125,7 @@ export function DayList({ onOpen }: { onOpen: (d: Saved) => void }) {
           <Text style={s.sub}>{d.stats.runs === 1 ? '1 Abfahrt' : `${d.stats.runs} Abfahrten`}, {num(d.stats.down)} Höhenmeter, {kmh(d.stats.top)}</Text>
         </Pressable>
       ))}
+      {importer}
     </ScrollView>
   );
 }
@@ -166,6 +184,7 @@ const s = StyleSheet.create({
   text: { fontSize: 15, lineHeight: 21, color: color.ink },
   value: { fontSize: 19, fontWeight: '600', color: color.ink, fontVariant: ['tabular-nums'] },
   problem: { fontSize: 14, lineHeight: 20, color: color.ink, backgroundColor: '#FFF3C2', padding: 10, borderRadius: 8 },
+  importer: { padding: 16, paddingTop: 4, gap: 8 },
   pad: { padding: 16, fontSize: 15, lineHeight: 22, color: color.ink },
   row: { paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: color.line },
   rowTitle: { fontSize: 16, fontWeight: '600', color: color.ink },

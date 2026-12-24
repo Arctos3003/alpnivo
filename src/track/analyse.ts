@@ -129,3 +129,19 @@ export function gpx(points: Point[], name: string) {
     `<trkpt lat="${p.lat.toFixed(5)}" lon="${p.lng.toFixed(5)}">${p.alt === null ? '' : `<ele>${Math.round(p.alt)}</ele>`}<time>${new Date(p.t * 1000).toISOString()}</time></trkpt>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="ski-app" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><trkseg>\n${rows.join('\n')}\n</trkseg></trk></gpx>\n`;
 }
+
+/** Liest GPX aus anderen Apps. Punkte ohne Uhrzeit sind für Tempo und Dauer unbrauchbar und fallen weg. */
+export function parseGpx(text: string): Point[] {
+  const out: Point[] = [];
+  for (const [, attrs, body] of text.matchAll(/<(?:\w+:)?trkpt\b([^>]*[^/>])>([\s\S]*?)<\/(?:\w+:)?trkpt>/g)) {
+    const attr = (n: string) => Number(attrs.match(new RegExp(`\\b${n}\\s*=\\s*["']([^"']+)["']`))?.[1] ?? NaN);
+    const tag = (n: string) => body.match(new RegExp(`<(?:\\w+:)?${n}>\\s*([^<]+?)\\s*<`))?.[1];
+    const lat = attr('lat'), lng = attr('lon'), t = Date.parse(tag('time') ?? '') / 1000;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(t)) continue;
+    const alt = Number(tag('ele') ?? NaN), speed = Number(tag('speed') ?? NaN);
+    out.push({ t, lng, lat, alt: Number.isFinite(alt) ? alt : null, speed: Number.isFinite(speed) && speed >= 0 ? speed : null });
+  }
+  out.sort((a, b) => a.t - b.t);
+  let last = -Infinity;
+  return out.filter((p) => p.t - last >= 2.5 && ((last = p.t), true)); // so dicht wie die eigene Aufzeichnung
+}

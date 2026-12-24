@@ -6,7 +6,7 @@ Karte ohne Konto nutzbar,karte,must,yes,yes,
 Skitag aufzeichnen (auch bei gesperrtem Handy),tracking,must,yes,partial,Web: Bildschirm bleibt an. Hintergrund nur in installierter App; ungetestet
 Lift und Abfahrt automatisch erkennen,tracking,must,yes,yes,Nur mit simuliertem GPS getestet
 Tagesstatistik: Zeit / Distanz / Höhenmeter / Top-Speed,tracking,must,yes,yes,
-Aufzeichnung offline und ohne Konto,tracking,must,yes,partial,Lokal gespeichert; Web-App startet noch nicht ohne Netz
+Aufzeichnung offline und ohne Konto,tracking,must,yes,yes,Lokal gespeichert; Web-App startet ohne Netz
 Konto und Sync,konto,must,yes,no,
 Freunde hinzufügen,freunde,must,yes,no,
 Standort zeitlich begrenzt teilen,freunde,must,yes,no,1 h / bis Tagesende / bis Ausschalten
@@ -17,8 +17,8 @@ Status offene Pisten und Lifte,schnee,should,yes,no,Datenquelle ungeklärt
 Favoriten,karte,should,yes,yes,
 Tag als 3D-Replay,tracking,should,yes,no,
 Gemeinsame Spuren am selben Tag,freunde,should,yes,no,
-Offline-Karten,karte,should,yes,no,Bei Slopie kostenpflichtig; hier gratis
-Import und Export (GPX / Strava / Garmin),integration,could,yes,partial,GPX-Export im Web
+Offline-Karten,karte,should,yes,partial,Angesehene Gebiete bleiben gespeichert. Bei Slopie kostenpflichtig; hier gratis
+Import und Export (GPX / Strava / Garmin),integration,could,yes,partial,GPX-Import und -Export im Web
 Apple Health und Health Connect,integration,could,yes,no,
 Apple Watch und Wear OS,integration,could,yes,no,
 Video vom Tag,tracking,could,yes,no,

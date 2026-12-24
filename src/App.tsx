@@ -12,7 +12,7 @@ import { load, useTrack, type Saved } from './track/store';
 import { DayDetail, DayList, Recorder } from './TrackPanel';
 import type { Area, Box, Item, Track } from './types';
 
-const STARS = 'favoriten';
+const STARS = 'ski:favoriten';
 
 // Die Nummer steht schon im farbigen Schild daneben.
 const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);

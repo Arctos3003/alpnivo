@@ -33,6 +33,9 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ]
-    ]
+    ],
+    "experiments": {
+      "baseUrl": "/ski-app"
+    }
   }
 }

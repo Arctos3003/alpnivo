@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyse, pack, unpack } from '../src/track/analyse.ts';
+import { analyse, gpx, pack, parseGpx, unpack } from '../src/track/analyse.ts';
 import { fakeDay } from './fakeDay.ts';
 
 const near = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} statt etwa ${b}`);
@@ -48,4 +48,15 @@ test('Speichern verliert nichts Wesentliches', () => {
   assert.deepEqual(unpack(pack([])), []);
   assert.equal(unpack(pack(fakeDay(0, false)))[5].alt, null);
   console.log('7 h bei 3 s:', Math.round((pack(day).length / day.length) * 8400 / 1024), 'KB');
+});
+test('GPX: eigener Export und fremde Schreibweisen', () => {
+  const day = fakeDay(), back = parseGpx(gpx(day, 'Test'));
+  assert.equal(back.length, day.length);
+  assert.equal(analyse(back).stats.runs, 3);
+  const other = `<trkpt lon='12.5' lat='47.1'>\n<ele> 1500.4 </ele><time>2026-01-02T09:00:00Z</time><extensions><gpxtpx:speed>8.5</gpxtpx:speed></extensions></trkpt>
+    <trkpt lat="47.2" lon="12.5"><time>2026-01-02T09:00:01Z</time></trkpt><trkpt lat="47.2" lon="12.5"></trkpt><trkpt lat="1" lon="2"/>
+    <trkpt lat="47.3" lon="12.6"><time>2026-01-02T09:00:05Z</time></trkpt>`;
+  const p = parseGpx(other);
+  assert.deepEqual(p.map((x) => [x.lat, x.lng, x.alt, x.speed]), [[47.1, 12.5, 1500.4, 8.5], [47.3, 12.6, null, null]]);
+  assert.deepEqual(parseGpx('kein gpx'), []);
 });
