@@ -1,0 +1,28 @@
+feature,area,priority,original,clone,notes
+Pisten und Lifte auf der Karte,karte,must,yes,no,Start mit Österreich
+3D-Gelände,karte,must,yes,no,
+Suche nach Skigebiet / Piste / Lift,karte,must,yes,no,
+Karte ohne Konto nutzbar,karte,must,yes,no,
+Skitag aufzeichnen (auch bei gesperrtem Handy),tracking,must,yes,no,Braucht native App; größtes Risiko
+Lift und Abfahrt automatisch erkennen,tracking,must,yes,no,
+Tagesstatistik: Zeit / Distanz / Höhenmeter / Top-Speed,tracking,must,yes,no,
+Aufzeichnung offline und ohne Konto,tracking,must,yes,no,Bleibt lokal bis zum Sync
+Konto und Sync,konto,must,yes,no,
+Freunde hinzufügen,freunde,must,yes,no,
+Standort zeitlich begrenzt teilen,freunde,must,yes,no,1 h / bis Tagesende / bis Ausschalten
+Freund: aktuelle Piste oder Lift und Entfernung,freunde,should,yes,no,
+Schneehöhe und Wetter je Skigebiet,schnee,must,yes,no,
+Lawinengefahr aus amtlichem Bericht,schnee,should,yes,no,
+Status offene Pisten und Lifte,schnee,should,yes,no,Datenquelle ungeklärt
+Favoriten,karte,should,yes,no,
+Tag als 3D-Replay,tracking,should,yes,no,
+Gemeinsame Spuren am selben Tag,freunde,should,yes,no,
+Offline-Karten,karte,should,yes,no,Bei Slopie Pro
+Import und Export (GPX / Strava / Garmin),integration,could,yes,no,
+Apple Health und Health Connect,integration,could,yes,no,
+Apple Watch und Wear OS,integration,could,yes,no,
+Video vom Tag,tracking,could,yes,no,
+Medaillen,tracking,could,yes,no,
+Pistenanalyse,karte,could,yes,no,Bei Slopie Pro
+Navigation nach Lift und Piste,karte,could,yes,no,Bei Slopie Pro
+Powder-Alarm,schnee,could,yes,no,Bei Slopie Pro
