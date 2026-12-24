@@ -3,7 +3,10 @@
 ## Stack (Vorschlag)
 
 - App: Expo (React Native) + TypeScript für iOS und Android, Web aus derselben Codebasis.
-- Aufzeichnung nur in den nativen Apps: Browser liefern bei gesperrtem Handy kein GPS.
+- Aufzeichnung: Im Browser und in Expo Go nur bei eingeschaltetem Bildschirm (Taschenmodus).
+  Bei gesperrtem Handy nur in installierter App, am iPhone also mit Apple-Entwicklerkonto.
+- Lift-Erkennung über Höhenwechsel ab 25 m (`src/track/analyse.ts`). Grenzen: Eine Autofahrt bergauf zählt als Lift,
+  sehr flache Lifte werden übersehen.
 - Karte: MapLibre GL JS 5 als Expo-DOM-Komponente, damit 3D auf iOS, Android und Web gleich läuft.
   Version 5, weil 6 nur als ES-Modul mit separatem Worker kommt.
 - Backend: Supabase-Projekt `ski-app` (xxkfvdrauisahiyzhsay), Region eu-central-1, noch leer.
@@ -18,7 +21,7 @@ Datenbank und Speicher sind begrenzt (Tracks komprimieren), und das Projekt paus
 | Daten | Ort | Warum |
 | --- | --- | --- |
 | Pisten, Lifte, Skigebiete | in der App (`data/`) | rund 8 MB, offline durchsuchbar, spart Datenbank |
-| Laufende Aufzeichnung | SQLite auf dem Handy | funktioniert ohne Netz |
+| Laufende Aufzeichnung | AsyncStorage, alle 20 Punkte | ohne Netz, übersteht Abstürze |
 | Fertiger Track (GPS-Punkte) | Supabase Storage, 1 komprimierte Datei pro Tag | Millionen Zeilen vermeiden |
 | Tagesstatistik, Abfahrten | Postgres | Abfragen, Vergleiche |
 | Live-Standort | Postgres, nur letzter Punkt, mit Ablaufzeit | keine Bewegungshistorie |
@@ -60,7 +63,7 @@ Export möglich, Start und Ende eines Tracks beim Teilen verbergbar.
 ## Reihenfolge
 
 1. Karte Österreich mit Suche (ohne Konto): fertig
-2. Aufzeichnung auf echtem Gerät, Lift-Erkennung, Tagesstatistik
+2. Aufzeichnung, Lift-Erkennung, Tagesstatistik: gebaut, Test auf echtem Gerät offen
 3. Konto und Sync
 4. Schnee, Wetter, Lawinen
 5. Freunde und Live-Standort

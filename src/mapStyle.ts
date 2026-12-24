@@ -26,6 +26,7 @@ export const style: StyleSpecification = {
     base: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
     terrain: dem,
     shade: dem, // getrennt vom 3D-Gelände, sonst leidet die Schattierung
+    track: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   terrain: { source: 'terrain', exaggeration: 1.2 },
@@ -47,6 +48,10 @@ export const style: StyleSpecification = {
     { id: 'run', type: 'line', source: 'ski', filter: ['all', isRun, isLine], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': runColor, 'line-width': width(1, 3, 9) } },
     { id: 'lift', type: 'line', source: 'ski', minzoom: 10, filter: isLift, paint: { 'line-color': '#6B3FA0', 'line-width': width(0.8, 2, 4), 'line-dasharray': [3, 1.2] } },
     { id: 'hit', type: 'line', source: 'ski', minzoom: 11, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 22 } },
+
+    { id: 'track-edge', type: 'line', source: 'track', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['case', ['get', 'on'], color.mark, '#ffffff'], 'line-width': ['case', ['get', 'on'], 13, 7] } },
+    { id: 'track', type: 'line', source: 'track', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 't'], 'lift', '#6B3FA0', 'run', grade.rot.color, color.soft], 'line-width': 4 } },
+    { id: 'me', type: 'circle', source: 'track', filter: ['==', ['get', 't'], 'me'], paint: { 'circle-radius': 8, 'circle-color': '#1677FF', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } },
 
     { id: 'run-name', type: 'symbol', source: 'ski', minzoom: 13, filter: ['all', isRun, isLine], layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': bold, 'text-size': 12 }, paint: { 'text-color': runColor, ...halo } },
     { id: 'lift-name', type: 'symbol', source: 'ski', minzoom: 13, filter: isLift, layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 12 }, paint: { 'text-color': '#4E2A7C', ...halo } },

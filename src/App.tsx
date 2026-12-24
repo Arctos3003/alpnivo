@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { areaOf, areas, built, find, km, search, title } from './data';
+import { metres, num } from './format';
 import SkiMap from './SkiMap';
 import { color, grade } from './theme';
-import type { Area, Item } from './types';
+import type { Day } from './track/analyse';
+import { load, useTrack, type Saved } from './track/store';
+import { DayDetail, DayList, Recorder } from './TrackPanel';
+import type { Area, Box, Item, Track } from './types';
 
 const STARS = 'favoriten';
-const num = (n: number, digits = 0) => n.toLocaleString('de-AT', { maximumFractionDigits: digits });
-const length = (m: number) => (m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`);
 
 // Die Nummer steht schon im farbigen Schild daneben.
 const label = (i: Item) => (i.kind === 'run' && i.value.name) || title(i);
@@ -21,6 +23,23 @@ export default function App() {
       <Home />
     </SafeAreaProvider>
   );
+}
+
+const boxOf = (p: { lng: number; lat: number }[]): Box => {
+  const b: Box = [180, 90, -180, -90];
+  for (const { lng, lat } of p) { b[0] = Math.min(b[0], lng); b[1] = Math.min(b[1], lat); b[2] = Math.max(b[2], lng); b[3] = Math.max(b[3], lat); }
+  return b;
+};
+function draw(day: Day, picked: number | null, live: boolean): Track {
+  const path = (from: number, to: number) => day.points.slice(from, to + 1).map((p): [number, number] => [p.lng, p.lat]);
+  const last = day.points.at(-1);
+  return {
+    lines: [
+      { kind: 'rest', on: false, path: path(0, day.points.length - 1) },
+      ...day.segments.map((g, i) => ({ kind: g.kind, on: i === picked, path: path(g.from, g.to) })),
+    ],
+    me: live && last ? [last.lng, last.lat] : null, dim: !live,
+  };
 }
 
 function Home() {
@@ -41,36 +60,82 @@ function Home() {
     AsyncStorage.setItem(STARS, JSON.stringify(next)).catch(() => {});
   };
 
+  // Skitage: Liste, ein geöffneter Tag und darin ein ausgewählter Abschnitt
+  const rec = useTrack();
+  const [days, setDays] = useState(false);
+  const [entry, setEntry] = useState<Saved | null>(null);
+  const [day, setDay] = useState<Day | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const openDay = useCallback((d: Saved | null) => { setEntry(d); setDay(null); setPicked(null); setItem(null); setOpen(false); }, []);
+  useEffect(() => {
+    if (!entry) return;
+    let active = true;
+    load(entry.id).then((d) => active && setDay(d)).catch(() => {});
+    return () => { active = false; };
+  }, [entry]);
+  const track = useMemo(
+    () => (entry ? day && draw(day, picked, false) : rec.status === 'recording' && rec.day ? draw(rec.day, null, true) : null),
+    [entry, day, picked, rec.status, rec.day],
+  );
+
   const choose = useCallback((next: Item | null) => {
     setItem(next);
+    if (next) { setDays(false); setEntry(null); setDay(null); }
     if (next) setOpen(false);
   }, []);
-  const onPick = useCallback(async (id: string | null) => choose(id ? find(id) : null), [choose]);
+  const onPick = useCallback(async (id: string | null) => { if (!entry) choose(id ? find(id) : null); }, [choose, entry]);
 
   const sheet = Math.round(height * 0.42);
-  const target = useMemo(
-    () => item && { id: item.value.id, box: item.value.box, pad: wide ? { left: 380, bottom: 0 } : { left: 0, bottom: sheet } },
-    [item, wide, sheet],
-  );
+  // Nur der erste Punkt: Danach bewegst du die Karte selbst.
+  const here = rec.status === 'recording' ? rec.day?.points[0] ?? null : null;
+  const target = useMemo(() => {
+    const pad = wide ? { left: 380, bottom: 0 } : { left: 0, bottom: sheet };
+    if (item) return { id: item.value.id, box: item.value.box, pad };
+    if (!entry && here) return { id: '', box: boxOf([{ lng: here.lng - 0.012, lat: here.lat - 0.008 }, { lng: here.lng + 0.012, lat: here.lat + 0.008 }]), pad };
+    if (!day?.points.length) return null;
+    const g = picked === null ? null : day.segments[picked];
+    return { id: '', box: boxOf(g ? day.points.slice(g.from, g.to + 1) : day.points), pad };
+  }, [item, entry, here, day, picked, wide, sheet]);
   const results = useMemo<Item[]>(() => {
     if (query.trim()) return search(query);
     const fav = areas.filter((a) => stars.includes(a.id));
     return [...fav, ...areas.filter((a) => !stars.includes(a.id))].map((value) => ({ kind: 'area', value }));
   }, [query, stars]);
-  const listing = open || (wide && !item);
+  const showSearch = () => { setDays(false); setEntry(null); setDay(null); setOpen(true); };
+  const listing = !days && !entry && (open || (wide && !item));
+  const dayPanel = (days || entry) && (
+    <View style={[s.detail, !wide && s.flat]}>
+      <View style={s.dayHead}>
+        {entry && <Pressable style={s.back} accessibilityRole="button" onPress={() => { openDay(null); setDays(true); }}><Text style={s.linkText}>Alle Tage</Text></Pressable>}
+        <Text style={[s.rowTitle, s.grow]}>{entry ? '' : 'Meine Tage'}</Text>
+        <Pressable style={s.icon} accessibilityRole="button" accessibilityLabel="Schließen" onPress={() => { openDay(null); setDays(false); }}><Text style={s.iconText}>✕</Text></Pressable>
+      </View>
+      {entry
+        ? <DayDetail entry={entry} day={day} picked={picked} onPick={setPicked} onGone={() => { openDay(null); setDays(true); }} />
+        : <DayList onOpen={openDay} />}
+    </View>
+  );
+  const [dock, setDock] = useState(0);
+  const covered = wide ? 0 : item || dayPanel ? sheet : dock + 10;
+  const recorder = (
+    <Recorder
+      onDays={() => { openDay(null); setDays(true); }}
+      onSaved={openDay}
+    />
+  );
 
   return (
     <View style={s.fill}>
       <StatusBar style="dark" />
       <View style={s.fill}>
-        <SkiMap dom={{ style: { flex: 1 }, scrollEnabled: false }} target={target} wide={wide} onPick={onPick} />
+        <SkiMap dom={{ style: { flex: 1 }, scrollEnabled: false }} target={target} wide={wide} track={track} covered={covered} onPick={onPick} />
       </View>
 
       <View style={[s.panel, wide ? s.side : s.top, !wide && { top: inset.top + 10 }, !wide && listing && { bottom: inset.bottom + 10 }]} pointerEvents="box-none">
         <View style={s.bar}>
           <TextInput
             style={s.input} value={query} placeholder="Skigebiet, Piste oder Lift suchen" placeholderTextColor={color.soft}
-            onChangeText={(t) => { setQuery(t); setOpen(true); }} onFocus={() => setOpen(true)}
+            onChangeText={(t) => { setQuery(t); showSearch(); }} onFocus={showSearch}
             accessibilityLabel="Skigebiet, Piste oder Lift suchen" autoCorrect={false} returnKeyType="search"
           />
           {(query !== '' || (open && !wide)) && (
@@ -88,8 +153,12 @@ function Home() {
           />
         )}
         {wide && item && !listing && <Detail item={item} starred={stars.includes(item.value.id)} onStar={star} onClose={() => setItem(null)} onArea={choose} />}
+        {wide && dayPanel}
+        {wide && <View style={s.dock}>{recorder}</View>}
       </View>
 
+      {!wide && !item && !open && !dayPanel && <View style={[s.bottom, { bottom: inset.bottom + 10 }]} onLayout={(e) => setDock(e.nativeEvent.layout.height)}>{recorder}</View>}
+      {!wide && dayPanel && <View style={[s.sheet, { height: sheet + inset.bottom, paddingBottom: inset.bottom }]}>{dayPanel}</View>}
       {!wide && item && !open && (
         <View style={[s.sheet, { maxHeight: sheet + inset.bottom, paddingBottom: inset.bottom }]}>
           <Detail item={item} starred={stars.includes(item.value.id)} onStar={star} onClose={() => setItem(null)} onArea={choose} />
@@ -133,7 +202,7 @@ function Detail({ item, starred, onStar, onClose, onArea }: {
   const v = item.value;
   const facts: [string, string][] = [];
   if (item.kind !== 'area') {
-    if (item.value.len) facts.push(['Länge', length(item.value.len)]);
+    if (item.value.len) facts.push(['Länge', metres(item.value.len)]);
     if (v.lo !== null && v.hi !== null) facts.push(['Höhenmeter', `${num(v.hi - v.lo)} m`]);
   } else facts.push(['Pisten', `${num(km(item.value), 1)} km`], ['Lifte', String(item.value.lifts)]);
   if (v.lo !== null && v.hi !== null) facts.push(['Höhe', `${num(v.lo)}–${num(v.hi)} m`]);
@@ -193,6 +262,8 @@ function Mix({ area }: { area: Area }) {
   );
 }
 
+// flexGrow statt flex: Die Kurzform wird im Web von flexGrow: 0 in „detail“ überschrieben.
+const flat = { marginTop: 0, flexGrow: 1, flexShrink: 1, flexBasis: 0 };
 const shadow = { boxShadow: '0 2px 14px rgba(20, 36, 58, 0.18)' };
 const s = StyleSheet.create({
   fill: { flex: 1, backgroundColor: color.snow },
@@ -215,6 +286,11 @@ const s = StyleSheet.create({
   liftBadge: { backgroundColor: '#6B3FA0', borderRadius: 5 },
   badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.paper, borderTopLeftRadius: 14, borderTopRightRadius: 14, ...shadow },
+  flat,
+  dock: { marginTop: 'auto', paddingTop: 8 },
+  bottom: { position: 'absolute', left: 10, right: 10 },
+  dayHead: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
+  back: { minHeight: 44, justifyContent: 'center' },
   detail: { flexGrow: 0, flexShrink: 1, marginTop: 8, backgroundColor: color.paper, borderRadius: 10 },
   detailBody: { padding: 16, paddingTop: 8, gap: 6 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },

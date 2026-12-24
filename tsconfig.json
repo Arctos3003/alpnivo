@@ -1,4 +1,4 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "strict": true, "resolveJsonModule": false }
+  "compilerOptions": { "strict": true, "resolveJsonModule": false, "allowImportingTsExtensions": true, "noEmit": true, "types": ["node"] }
 }

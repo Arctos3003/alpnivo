@@ -4,18 +4,20 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibregl from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { attribution, style } from './mapStyle';
-import type { Box } from './types';
+import type { Box, Track } from './types';
 
 type Props = {
   dom?: import('expo/dom').DOMProps;
   target: { id: string; box: Box; pad: { left: number; bottom: number } } | null;
   wide: boolean;
+  track: Track | null;
+  covered: number; // px am unteren Rand, die von der App verdeckt sind
   onPick: (id: string | null) => Promise<void>;
 };
 
 const austria: Box = [9.5, 46.35, 17.2, 49.05];
 
-export default function SkiMap({ target, wide, onPick }: Props) {
+export default function SkiMap({ target, wide, track, covered, onPick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const pick = useRef(onPick);
@@ -93,10 +95,26 @@ export default function SkiMap({ target, wide, onPick }: Props) {
     return () => { stop(); m.off('idle', tilt); m.off('dragstart', stop); m.off('wheel', stop); m.off('touchstart', stop); };
   }, [target, ready]);
 
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    (m.getSource('track') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: [
+        ...(track?.lines ?? []).filter((l) => l.path.length > 1).map((l) => ({
+          type: 'Feature' as const, properties: { t: l.kind, on: l.on }, geometry: { type: 'LineString' as const, coordinates: l.path },
+        })),
+        ...(track?.me ? [{ type: 'Feature' as const, properties: { t: 'me' }, geometry: { type: 'Point' as const, coordinates: track.me } }] : []),
+      ],
+    });
+    // Beim Ansehen eines Tages treten die Pisten zurück, damit die eigene Spur lesbar bleibt.
+    for (const l of ['run', 'run-edge', 'lift']) m.setPaintProperty(l, 'line-opacity', track?.dim ? 0.3 : 1);
+  }, [track, ready]);
+
   return (
     <div style={{ position: 'fixed', inset: 0, background: '#EEF3F8' }}>
       <style>{`
-        .maplibregl-ctrl-bottom-right { bottom: ${wide ? 0 : target?.pad.bottom ?? 0}px; }
+        .maplibregl-ctrl-bottom-right { bottom: ${covered}px; }
         .maplibregl-ctrl-attrib { max-width: min(620px, calc(100vw - ${wide ? 410 : 24}px)); }
       `}</style>
       <div ref={box} style={{ position: 'absolute', inset: 0 }} data-ready={ready} />

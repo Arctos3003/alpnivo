@@ -16,3 +16,8 @@ export type Item =
   | { kind: 'area'; value: Area }
   | { kind: 'run'; value: Run }
   | { kind: 'lift'; value: Lift };
+
+export type Track = {
+  lines: { kind: 'lift' | 'run' | 'rest'; on: boolean; path: [number, number][] }[];
+  me: [number, number] | null; dim: boolean;
+};

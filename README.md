@@ -3,8 +3,9 @@
 Private 3D-Skikarte für Österreich, für iOS, Android und Web. Ohne Abo, ohne Konto.
 „Ski Österreich“ ist nur ein Arbeitstitel.
 
-Fertig: 3D-Karte mit Pisten und Liften, Suche, Details zu Gebiet, Piste und Lift, Favoriten.
-Als Nächstes: Skitage aufzeichnen. Plan in `replica/architecture.md`, Funktionsliste in `replica/features.csv`.
+Fertig: 3D-Karte mit Pisten und Liften, Suche, Details zu Gebiet, Piste und Lift, Favoriten,
+Skitage aufzeichnen mit Lift-Erkennung und Taschenmodus.
+Als Nächstes: Web-Version online stellen und auf echten Handys testen, dann Konto und Sync. Plan in `replica/architecture.md`, Funktionsliste in `replica/features.csv`.
 
 ## Starten
 
@@ -13,8 +14,13 @@ Als Nächstes: Skitage aufzeichnen. Plan in `replica/architecture.md`, Funktions
 
 `w` öffnet die Web-Version. Am Handy Expo Go installieren und den QR-Code scannen.
 
-- `npm run typecheck` prüft die Typen, `npm run build` baut die Web-Version nach `dist/`.
+- `npm test` prüft die Lift-Erkennung, `npm run typecheck` die Typen, `npm run build` baut die Web-Version nach `dist/`.
 - `npm run data` holt die Pistendaten neu (rund 1 GB Download, höchstens einmal am Tag).
+
+## Aufzeichnung
+
+Im Browser und in Expo Go muss der Bildschirm an bleiben, dafür gibt es den Taschenmodus. Am Handy braucht die
+Web-Version HTTPS, sonst gibt der Browser keinen Standort frei. Skitage liegen nur auf dem jeweiligen Gerät.
 
 ## Daten
 
